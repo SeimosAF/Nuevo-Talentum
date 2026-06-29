@@ -35,6 +35,12 @@ export function getStartupOptions(env = process.env) {
   return { port, host };
 }
 
+// Export helper to start using env mapping (useful for testing)
+export function startDirectlyFromEnv(env = process.env, startFn = createServer) {
+  const { port, host } = getStartupOptions(env);
+  return startFn({ port, host });
+}
+
 // Auto-start only when executed directly
 if (import.meta && typeof import.meta.url === 'string') {
   const startedDirectly = (() => {
@@ -48,8 +54,8 @@ if (import.meta && typeof import.meta.url === 'string') {
   })();
 
   if (startedDirectly) {
-    const { port, host } = getStartupOptions();
-    createServer({ port, host })
+    // use exported helper so wiring is testable
+    startDirectlyFromEnv()
       .then(({ port }) => {
         // eslint-disable-next-line no-console
         console.log(`Server listening on port ${port}`);
