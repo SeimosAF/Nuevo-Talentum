@@ -1,1 +1,8 @@
 .worktrees/
+
+# Runtime artifacts
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.log
+
