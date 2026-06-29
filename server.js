@@ -41,7 +41,10 @@ if (import.meta && typeof import.meta.url === 'string') {
   })();
 
   if (startedDirectly) {
-    createServer({ port: process.env.PORT ? Number(process.env.PORT) : 3000 })
+    createServer({
+      port: process.env.PORT ? Number(process.env.PORT) : 3000,
+      host: process.env.HOST ? process.env.HOST : '127.0.0.1'
+    })
       .then(({ port }) => {
         // eslint-disable-next-line no-console
         console.log(`Server listening on port ${port}`);
