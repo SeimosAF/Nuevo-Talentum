@@ -2,7 +2,7 @@ import express from 'express';
 import http from 'node:http';
 import { pathToFileURL } from 'node:url';
 
-export async function createServer({ port = 3000 } = {}) {
+export async function createServer({ port = 3000, host = '127.0.0.1', inMemoryDb = false } = {}) {
   const app = express();
 
   app.get('/health', (req, res) => {
@@ -12,7 +12,7 @@ export async function createServer({ port = 3000 } = {}) {
   const server = http.createServer(app);
 
   await new Promise((resolve, reject) => {
-    server.listen(port, '127.0.0.1');
+    server.listen(port, host);
     server.once('listening', resolve);
     server.once('error', reject);
   });
