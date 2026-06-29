@@ -28,6 +28,13 @@ export async function createServer({ port = 3000, host = '127.0.0.1', inMemoryDb
   };
 }
 
+export function getStartupOptions(env = process.env) {
+  const p = env.PORT ? Number(env.PORT) : NaN;
+  const port = Number.isFinite(p) ? p : 3000;
+  const host = env.HOST ? env.HOST : '127.0.0.1';
+  return { port, host };
+}
+
 // Auto-start only when executed directly
 if (import.meta && typeof import.meta.url === 'string') {
   const startedDirectly = (() => {
@@ -41,10 +48,8 @@ if (import.meta && typeof import.meta.url === 'string') {
   })();
 
   if (startedDirectly) {
-    createServer({
-      port: process.env.PORT ? Number(process.env.PORT) : 3000,
-      host: process.env.HOST ? process.env.HOST : '127.0.0.1'
-    })
+    const { port, host } = getStartupOptions();
+    createServer({ port, host })
       .then(({ port }) => {
         // eslint-disable-next-line no-console
         console.log(`Server listening on port ${port}`);
