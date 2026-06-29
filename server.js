@@ -1,5 +1,6 @@
 import express from 'express';
 import http from 'node:http';
+import { pathToFileURL } from 'node:url';
 
 export async function createServer({ port = 3000 } = {}) {
   const app = express();
@@ -27,16 +28,28 @@ export async function createServer({ port = 3000 } = {}) {
   };
 }
 
-// Auto-start unless in test
-if (process.env.NODE_ENV !== 'test') {
-  createServer({ port: process.env.PORT ? Number(process.env.PORT) : 3000 })
-    .then(({ port }) => {
-      // eslint-disable-next-line no-console
-      console.log(`Server listening on port ${port}`);
-    })
-    .catch(err => {
-      // eslint-disable-next-line no-console
-      console.error('Failed to start server', err);
-      process.exit(1);
-    });
+// Auto-start only when executed directly
+if (import.meta && typeof import.meta.url === 'string') {
+  const startedDirectly = (() => {
+    try {
+      const entry = process.argv[1];
+      if (!entry) return false;
+      return import.meta.url === pathToFileURL(entry).href;
+    } catch {
+      return false;
+    }
+  })();
+
+  if (startedDirectly) {
+    createServer({ port: process.env.PORT ? Number(process.env.PORT) : 3000 })
+      .then(({ port }) => {
+        // eslint-disable-next-line no-console
+        console.log(`Server listening on port ${port}`);
+      })
+      .catch(err => {
+        // eslint-disable-next-line no-console
+        console.error('Failed to start server', err);
+        process.exit(1);
+      });
+  }
 }
