@@ -81,10 +81,12 @@ Each player's identity (nickname, team, role) is stored in `localStorage` via a 
 
 | URL | Device | Role | Description |
 |---|---|---|---|
-| `/` | Any | Any | Landing page — nickname + team selection |
+| `/` | Mobile | Any | Landing page — nickname + team selection |
 | `/field-agent` | Mobile | Field Agent | Cipher puzzle gameplay loop |
-| `/captain` | Desktop | Captain | Fragment collection + brute-force simulator + scoreboard |
-| `/admin` | Desktop | Facilitator | Full game control panel |
+| `/captain` | Mobile | Captain | Fragment collection + brute-force simulator + scoreboard (tabbed) |
+| `/admin` | Mobile | Facilitator | Full game control panel (tabbed) |
+
+All views are **mobile-first**. The landing page, field-agent, captain, and admin views are all fully usable on a standard smartphone screen. No desktop-only layouts exist.
 
 Players who visit `/field-agent` or `/captain` without a valid `localStorage` token are redirected to `/`.
 
@@ -283,56 +285,63 @@ Rendered based on the packet's cipher type:
 
 ## 9. Captain View
 
-### Fragment Feed
-- Live scrolling list, newest at top
-- Each entry: decoded word (monospace, styled as a credential token), agent nickname, relative timestamp
-- Clicking an entry pre-fills the Dictionary Builder input
+The Captain view is **mobile-first** and organised into three tabs, accessible via a fixed bottom tab bar. A persistent header above the tab bar always shows the current level and cipher type (`CRACKING SERVER 1/3 — CAESAR`).
 
-### Dictionary Builder
-- Single text input + Submit button
-- Pre-filled by clicking a fragment; also manually typeable
-- On submit: fires `captain:submit_fragment`, entry greys out in feed
-- Submitting an already-used fragment is blocked client-side with an error state
+### Tab 1: FEED (default active tab)
+The primary action screen — where the Captain spends most of their time.
+- Live scrolling list of incoming fragments, newest at top
+- Each entry: decoded word styled as a monospace credential token, agent nickname, relative timestamp
+- Tapping an entry pre-fills the submit input
+- Submit input + large Submit button pinned above the keyboard
+- On submit: fires `captain:submit_fragment`, entry greys out with a ✓ mark
+- Submitting an already-used fragment is blocked client-side with a visual error state
 
-### Brute-Force Simulator
-- Large animated progress bar (0–100%) with percentage counter
-- Below it: a scrolling ASCII terminal log cycling fake lines:
+### Tab 2: ATTACK
+The brute-force simulation screen.
+- Large animated progress bar (0–100%) with bold percentage counter
+- Below it: compact scrolling ASCII terminal log cycling fake lines:
   - `[+] testing combination 4,821,773... MATCH PARTIAL`
   - `[*] hash collision detected at offset 0x3FA2`
   - `[>] injecting fragment "payload" into dictionary chain...`
-- Log speed increases as progress approaches 100%
-- At 100%: full-screen overlay — `■■ SERVER BREACHED ■■` animation, then automatic transition to next level
+- Terminal area is fixed height (~40% of screen) to leave room for the bar
+- Log scroll speed increases as progress approaches 100%
+- At 100%: full-screen overlay — `■■ SERVER BREACHED ■■` animation with team colour, then automatic transition to next level (bar resets, tab switches back to FEED)
+- A badge on this tab icon updates live with the current % so the Captain can monitor progress without switching tabs
 
-### Level & Status Bar
-- Top of view: `CRACKING SERVER [1/2/3] — CIPHER: [TYPE]` with team colour
-- Both teams' progress bars displayed side by side as a mini scoreboard
+### Tab 3: STATUS
+The scoreboard and context screen.
+- Both teams' progress bars displayed vertically, one per card
+- Each card shows: team name, current level (Server 1/2/3), brute-force %, fragments submitted count
+- Time elapsed since game start
+- Read-only — no actions on this tab
 
 ---
 
 ## 10. Admin Panel
 
-### Player Management
-- Table of all connected players: nickname, team, role, connection status
-- Per-player: Assign as Captain button, Kick button
-- Per-team: Random Assign Captain button (randomly picks a connected field agent and promotes them)
-- Captain swap does not interrupt active game — new captain receives full state sync on assign
+The Admin panel is **mobile-first** and organised into three tabs via a fixed bottom tab bar. A persistent header shows the current game status (`LOBBY` / `ACTIVE` / `PAUSED`) and a colour indicator.
 
-### Game Controls
-- **Start** — only enabled in LOBBY with at least one captain per team
-- **Pause / Resume** — toggles ACTIVE ↔ PAUSED
-- **Reset** — confirmation dialog required; wipes session, returns to LOBBY
-- **Force Level Advance** — immediately completes current level for selected team (for testing/unblocking)
-- **Manual Progress Override** — range slider per team to set brute-force % directly
+### Tab 1: PLAYERS (default active tab)
+- Scrollable list of all connected players: nickname, team badge, role badge, online/offline dot
+- Per-player actions (inline buttons): **Assign Captain**, **Kick**
+- Per-team section header with a **Random Assign Captain** button
+- Captain swap is available at any game state — new captain receives full state sync immediately
 
-### Configuration (LOBBY only)
-- Editable solve thresholds per level (default: 15 / 20 / 25)
+### Tab 2: CONTROLS
+- **Game controls row:** Start / Pause / Resume / Reset — large touch-friendly buttons
+  - Start: only enabled in LOBBY with at least one captain per team
+  - Reset: requires tap-to-confirm (button turns red, tap again to confirm)
+- **Force actions (ACTIVE/PAUSED only):**
+  - Force Level Advance — per team — advances to next level immediately
+  - Manual Progress Override — range slider per team to set brute-force % directly
+- **Session configuration (LOBBY only):**
+  - Editable numeric inputs for solve thresholds per level (default: 15 / 20 / 25)
+  - Inputs are disabled and greyed out once game is active
 
-### Live Event Log
-- Timestamped stream: solves, level-ups, connections, disconnections, admin actions
-
-### QR Code Display
-- Large scannable QR pointing to `http://<LAN_IP>:3000`
-- Raw URL printed below in large text as fallback
+### Tab 3: LOG
+- **QR code** at top: large scannable QR pointing to `http://<LAN_IP>:3000`, raw URL printed below in large text as fallback
+- **Live event log** below: timestamped stream of game events — solves, level-ups, connections, disconnections, admin actions
+- Log auto-scrolls to newest entry; user can scroll up to review history
 
 ---
 
@@ -391,4 +400,4 @@ Full seed list: ~200 words across 4 categories. Words are drawn without replacem
 - No persistent stats between sessions (each reset is a clean slate)
 - No sound effects or audio (can be added later)
 - No automated cipher solving or hints beyond the UI affordances described
-- No mobile support for Captain or Admin views
+- No mobile support exclusion — all views (field agent, captain, admin, landing) are mobile-first
