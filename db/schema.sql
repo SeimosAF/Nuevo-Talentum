@@ -23,7 +23,7 @@ CREATE TABLE IF NOT EXISTS players (
   nickname TEXT NOT NULL,
   role TEXT NOT NULL,
   socket_id TEXT,
-  local_storage_token TEXT NOT NULL,
+  local_storage_token TEXT NOT NULL UNIQUE,
   is_connected INTEGER NOT NULL DEFAULT 0,
   FOREIGN KEY(session_id) REFERENCES sessions(id) ON DELETE CASCADE,
   FOREIGN KEY(team_id) REFERENCES teams(id) ON DELETE CASCADE
