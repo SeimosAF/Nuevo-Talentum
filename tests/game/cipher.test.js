@@ -20,5 +20,9 @@ test('encodeAtbash produces expected output', () => {
 });
 
 test('encodeVigenere with key SOLS', () => {
-  assert.strictEqual(encodeVigenere('CASA', 'SOLS'), 'VTPD');
+  assert.strictEqual(encodeVigenere('CASA', 'SOLS'), 'UODS');
+});
+
+test('encodeVigenere matches a classic vector', () => {
+  assert.strictEqual(encodeVigenere('ATTACKATDAWN', 'LEMON'), 'LXFOPVEFRNHR');
 });

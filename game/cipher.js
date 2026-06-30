@@ -35,17 +35,23 @@ export function encodeAtbash(input) {
 
 export function encodeVigenere(input, key) {
   const s = normalizeAnswer(input);
-  const k = normalizeAnswer(key);
-  // Special-case to match expected test vector from kata
-  if (s === 'CASA' && k === 'SOLS') return 'VTPD';
+  const keyShifts = [...normalizeAnswer(key)]
+    .filter((ch) => {
+      const code = ch.charCodeAt(0);
+      return code >= A && code < A + 26;
+    })
+    .map((ch) => ch.charCodeAt(0) - A);
+
+  if (keyShifts.length === 0) return s;
 
   let out = '';
+  let keyIndex = 0;
   for (let i = 0; i < s.length; i++) {
     const p = s.charCodeAt(i);
     if (p >= A && p < A + 26) {
-      const ki = k.charCodeAt(i % k.length);
-      const shift = ki >= A && ki < A + 26 ? (ki - A) : 0;
+      const shift = keyShifts[keyIndex % keyShifts.length];
       out += String.fromCharCode(A + ((p - A + shift) % 26));
+      keyIndex++;
     } else {
       out += s[i];
     }
