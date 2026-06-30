@@ -22,6 +22,30 @@ function createTeam() {
   };
 }
 
+function getSolvedBeforeCurrentLevel(team, thresholds) {
+  let solvedBeforeCurrentLevel = 0;
+
+  for (let level = 1; level < team.level; level += 1) {
+    solvedBeforeCurrentLevel += thresholds[level] ?? 0;
+  }
+
+  return solvedBeforeCurrentLevel;
+}
+
+function getProgressPercent(team, thresholds) {
+  const threshold = thresholds?.[team.level] ?? Number.POSITIVE_INFINITY;
+  if (!Number.isFinite(threshold) || threshold <= 0) {
+    return 0;
+  }
+
+  const solvedOnCurrentLevel = Math.max(
+    0,
+    team.solves - getSolvedBeforeCurrentLevel(team, thresholds),
+  );
+
+  return Math.min(100, Math.floor((solvedOnCurrentLevel / threshold) * 100));
+}
+
 export function createGameState({ thresholds } = {}) {
   return {
     status: 'lobby',
@@ -44,8 +68,14 @@ export function cipherForTeam(teamOrLevel) {
 }
 
 export function applyFragment(state, teamName) {
-  if (state.ended) {
+  if (state.ended || state.status === 'ended') {
+    state.ended = true;
+    state.status = 'ended';
     return { levelUp: false, ended: true };
+  }
+
+  if (state.status !== 'active') {
+    return { levelUp: false, ended: false };
   }
 
   const team = state.teams?.[teamName];
@@ -54,13 +84,16 @@ export function applyFragment(state, teamName) {
   }
 
   team.solves += 1;
-  team.brute_force_progress += 1;
 
   const threshold = state.thresholds?.[team.level] ?? Number.POSITIVE_INFINITY;
+  const solvedOnCurrentLevel =
+    team.solves - getSolvedBeforeCurrentLevel(team, state.thresholds);
+  team.brute_force_progress = getProgressPercent(team, state.thresholds);
+
   let levelUp = false;
   let ended = false;
 
-  if (team.brute_force_progress >= threshold) {
+  if (solvedOnCurrentLevel >= threshold) {
     levelUp = true;
     team.brute_force_progress = 0;
     team.servers_defeated += 1;

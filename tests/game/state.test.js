@@ -35,13 +35,14 @@ test('cipherForTeam maps levels to cipher names', () => {
 
 test('applyFragment levels up and resets progress at threshold', () => {
   const state = createGameState({ thresholds: { 1: 2, 2: 3, 3: 4 } });
+  state.status = 'active';
 
   let result = applyFragment(state, 'Alpha');
   assert.deepEqual(result, { levelUp: false, ended: false });
   assert.deepEqual(state.teams.Alpha, {
     level: 1,
     solves: 1,
-    brute_force_progress: 1,
+    brute_force_progress: 50,
     servers_defeated: 0,
   });
 
@@ -55,8 +56,32 @@ test('applyFragment levels up and resets progress at threshold', () => {
   });
 });
 
+test('applyFragment is a no-op while in lobby or paused', () => {
+  const state = createGameState({ thresholds: { 1: 4 } });
+
+  const lobbyResult = applyFragment(state, 'Alpha');
+  assert.deepEqual(lobbyResult, { levelUp: false, ended: false });
+  assert.deepEqual(state.teams.Alpha, {
+    level: 1,
+    solves: 0,
+    brute_force_progress: 0,
+    servers_defeated: 0,
+  });
+
+  state.status = 'paused';
+  const pausedResult = applyFragment(state, 'Alpha');
+  assert.deepEqual(pausedResult, { levelUp: false, ended: false });
+  assert.deepEqual(state.teams.Alpha, {
+    level: 1,
+    solves: 0,
+    brute_force_progress: 0,
+    servers_defeated: 0,
+  });
+});
+
 test('applyFragment ends the game when level 3 is completed', () => {
   const state = createGameState({ thresholds: { 1: 1, 2: 1, 3: 1 } });
+  state.status = 'active';
 
   assert.deepEqual(applyFragment(state, 'Omega'), { levelUp: true, ended: false });
   assert.deepEqual(state.teams.Omega, {
@@ -83,4 +108,25 @@ test('applyFragment ends the game when level 3 is completed', () => {
     brute_force_progress: 0,
     servers_defeated: 3,
   });
+});
+
+test('applyFragment keeps progress as a percentage while active', () => {
+  const state = createGameState({ thresholds: { 1: 4, 2: 3, 3: 1 } });
+  state.status = 'active';
+
+  assert.deepEqual(applyFragment(state, 'Alpha'), { levelUp: false, ended: false });
+  assert.strictEqual(state.teams.Alpha.brute_force_progress, 25);
+
+  assert.deepEqual(applyFragment(state, 'Alpha'), { levelUp: false, ended: false });
+  assert.strictEqual(state.teams.Alpha.brute_force_progress, 50);
+
+  assert.deepEqual(applyFragment(state, 'Alpha'), { levelUp: false, ended: false });
+  assert.strictEqual(state.teams.Alpha.brute_force_progress, 75);
+
+  assert.deepEqual(applyFragment(state, 'Alpha'), { levelUp: true, ended: false });
+  assert.strictEqual(state.teams.Alpha.level, 2);
+  assert.strictEqual(state.teams.Alpha.brute_force_progress, 0);
+
+  assert.deepEqual(applyFragment(state, 'Alpha'), { levelUp: false, ended: false });
+  assert.strictEqual(state.teams.Alpha.brute_force_progress, 33);
 });
