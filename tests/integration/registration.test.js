@@ -93,6 +93,34 @@ test('player register issues a server token and reconnect restores identity', as
   }
 });
 
+test('registration while lobby does not assign a packet', async () => {
+  const { appServer, port } = await createServer({ port: 0, inMemoryDb: true });
+
+  try {
+    const socket = await connectClient(port);
+    let assignedPacket = null;
+    socket.on('packet:assigned', packet => {
+      assignedPacket = packet;
+    });
+
+    const syncPromise = waitForEvent(socket, 'game:state_sync');
+    socket.emit('player:register', {
+      nickname: 'Nova',
+      team: 'Alpha',
+    });
+
+    const sync = await syncPromise;
+    assert.equal(sync.state.status, 'lobby');
+
+    await new Promise(resolve => setTimeout(resolve, 100));
+    assert.equal(assignedPacket, null);
+
+    await disconnectClient(socket);
+  } finally {
+    await appServer.close();
+  }
+});
+
 test('reused registration token cannot mutate an existing player', async () => {
   const { appServer, port } = await createServer({ port: 0, inMemoryDb: true });
 

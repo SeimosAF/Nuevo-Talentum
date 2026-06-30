@@ -2,27 +2,13 @@ import { randomUUID } from 'node:crypto';
 
 import { normalizeAnswer } from './cipher.js';
 import { cipherForTeam, applyFragment, createGameState } from './state.js';
+import { WORD_DICTIONARY_WORDS } from '../db/seed.js';
 import {
   createPacketFactory,
   getActivePacket,
   registerActivePacket,
   removeActivePacket,
 } from './packets.js';
-
-const DEFAULT_PACKET_WORDS = [
-  'root',
-  'admin',
-  'payload',
-  'exploit',
-  'bypass',
-  'hash',
-  'firewall',
-  'gateway',
-  'proxy',
-  'packet',
-  'token',
-  'sudo',
-];
 
 function teamRoom(team) {
   return `team:${team}`;
@@ -75,6 +61,10 @@ function getActivePacketForPlayer(state, playerId) {
 }
 
 function assignPacketToPlayer(socket, state, player, packetFactory) {
+  if (state.status !== 'active') {
+    return null;
+  }
+
   if (!player || player.role === 'captain') {
     return null;
   }
@@ -109,7 +99,8 @@ export function registerGameEvents(
   } = {},
 ) {
   const activeSocketsByToken = new Map();
-  const packetFactory = providedPacketFactory ?? createPacketFactory({ words: DEFAULT_PACKET_WORDS });
+  const packetFactory =
+    providedPacketFactory ?? createPacketFactory({ words: WORD_DICTIONARY_WORDS });
 
   function claimOwnership(token, socket) {
     const previousSocket = activeSocketsByToken.get(token);
@@ -144,7 +135,9 @@ export function registerGameEvents(
       claimOwnership(token, socket);
       ensurePlayerRooms(socket, player);
       syncPlayer(socket, state, player);
-      assignPacketToPlayer(socket, state, player, packetFactory);
+      if (state.status === 'active') {
+        assignPacketToPlayer(socket, state, player, packetFactory);
+      }
     });
 
     socket.on('player:reconnect', payload => {
@@ -160,7 +153,9 @@ export function registerGameEvents(
       claimOwnership(token, socket);
       ensurePlayerRooms(socket, player);
       syncPlayer(socket, state, normalizePlayer(player));
-      assignPacketToPlayer(socket, state, normalizePlayer(player), packetFactory);
+      if (state.status === 'active') {
+        assignPacketToPlayer(socket, state, normalizePlayer(player), packetFactory);
+      }
     });
 
     socket.on('packet:submit', payload => {
@@ -227,7 +222,9 @@ export function registerGameEvents(
         return;
       }
 
-      assignPacketToPlayer(socket, state, player, packetFactory);
+      if (state.status === 'active') {
+        assignPacketToPlayer(socket, state, player, packetFactory);
+      }
     });
   });
 

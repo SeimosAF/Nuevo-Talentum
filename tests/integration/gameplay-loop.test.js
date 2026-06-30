@@ -5,6 +5,7 @@ import test from 'node:test';
 import { Server as SocketIOServer } from 'socket.io';
 import { io } from 'socket.io-client';
 
+import { WORD_DICTIONARY_WORDS } from '../../db/seed.js';
 import { registerGameEvents } from '../../game/events.js';
 import { createGameState } from '../../game/state.js';
 import { createPacketFactory } from '../../game/packets.js';
@@ -66,7 +67,7 @@ async function createGameLoopHarness() {
   state.status = 'active';
   state.activePackets = new Map();
   const playersByToken = new Map();
-  const packetFactory = createPacketFactory({ words: ['root', 'payload', 'exploit'] });
+  const packetFactory = createPacketFactory({ words: WORD_DICTIONARY_WORDS });
 
   registerGameEvents(ioServer, { state, playersByToken, packetFactory });
 
@@ -163,6 +164,40 @@ test('correct packet submission emits fragment, progress, and next packet assign
     assert.deepEqual(progressCaptain, progressAgent);
   } finally {
     await disconnectClient(captainSocket);
+    await disconnectClient(agentSocket);
+    await harness.close();
+  }
+});
+
+test('correct packet submission does not assign a replacement while paused', async () => {
+  const harness = await createGameLoopHarness();
+  let agentSocket;
+  try {
+    agentSocket = await connectClient(harness.port);
+    const { packet } = await registerFieldAgent(agentSocket, 'Nova', 'Alpha');
+
+    harness.state.status = 'paused';
+
+    let replacementPacket = null;
+    agentSocket.on('packet:assigned', nextPacket => {
+      replacementPacket = nextPacket;
+    });
+
+    const resultPromise = waitForEvent(agentSocket, 'packet:result');
+    agentSocket.emit('packet:submit', { packetId: packet.id, answer: packet.plaintext });
+
+    const result = await resultPromise;
+    await new Promise(resolve => setTimeout(resolve, 100));
+
+    assert.deepEqual(result, {
+      correct: true,
+      packetId: packet.id,
+      message: 'Correct submission.',
+    });
+    assert.equal(harness.state.activePackets.has(packet.id), false);
+    assert.equal(harness.state.activePackets.size, 0);
+    assert.equal(replacementPacket, null);
+  } finally {
     await disconnectClient(agentSocket);
     await harness.close();
   }

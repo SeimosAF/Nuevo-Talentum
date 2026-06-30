@@ -1,10 +1,16 @@
-import fs from 'node:fs';
-
 export function seedDictionary(db) {
   // ensure case-insensitive uniqueness on word column so INSERT OR IGNORE works
   db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_word_dictionary_word ON word_dictionary(word COLLATE NOCASE);`);
 
-  const terms = [
+  const insert = db.prepare('INSERT OR IGNORE INTO word_dictionary(word, category) VALUES (?, ?)');
+  const insertMany = db.transaction((items) => {
+    for (const it of items) insert.run(it.word.toLowerCase(), it.category);
+  });
+
+  insertMany(WORD_DICTIONARY_TERMS);
+}
+
+export const WORD_DICTIONARY_TERMS = [
     // Credential
     { word: 'password', category: 'credential' },
     { word: 'passphrase', category: 'credential' },
@@ -235,10 +241,4 @@ export function seedDictionary(db) {
     { word: 'defense-in-depth', category: 'system' }
   ];
 
-  const insert = db.prepare('INSERT OR IGNORE INTO word_dictionary(word, category) VALUES (?, ?)');
-  const insertMany = db.transaction((items) => {
-    for (const it of items) insert.run(it.word.toLowerCase(), it.category);
-  });
-
-  insertMany(terms);
-}
+export const WORD_DICTIONARY_WORDS = WORD_DICTIONARY_TERMS.map(({ word }) => word);
