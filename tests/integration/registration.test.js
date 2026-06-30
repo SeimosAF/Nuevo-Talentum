@@ -185,3 +185,59 @@ test('reconnect transfers ownership to the latest socket', async () => {
     await appServer.close();
   }
 });
+
+test('register payload role escalation is ignored', async () => {
+  const { appServer, port } = await createServer({ port: 0, inMemoryDb: true });
+
+  try {
+    const sock = await connectClient(port);
+    const syncPromise = waitForEvent(sock, 'game:state_sync');
+    sock.emit('player:register', {
+      nickname: 'Rogue',
+      team: 'Gamma',
+      role: 'captain', // attacker-supplied role
+    });
+
+    const sync = await syncPromise;
+    assert.equal(sync.player.nickname, 'Rogue');
+    assert.equal(sync.player.team, 'Gamma');
+    // server must normalize/ignore attacker role
+    assert.equal(sync.player.role, 'field_agent');
+
+    await disconnectClient(sock);
+  } finally {
+    await appServer.close();
+  }
+});
+
+test('reconnect payload role override is ignored', async () => {
+  const { appServer, port } = await createServer({ port: 0, inMemoryDb: true });
+
+  try {
+    const firstSocket = await connectClient(port);
+    const firstSyncPromise = waitForEvent(firstSocket, 'game:state_sync');
+    firstSocket.emit('player:register', {
+      nickname: 'Scout',
+      team: 'Delta',
+    });
+
+    const firstSync = await firstSyncPromise;
+    const issuedToken = firstSync.player.token;
+    const playerId = firstSync.player.id;
+    await disconnectClient(firstSocket);
+
+    const attackerSocket = await connectClient(port);
+    const attackerSyncPromise = waitForEvent(attackerSocket, 'game:state_sync');
+    // attacker attempts to override role via reconnect payload
+    attackerSocket.emit('player:reconnect', { token: issuedToken, role: 'captain' });
+
+    const attackerSync = await attackerSyncPromise;
+    assert.equal(attackerSync.player.id, playerId);
+    // server must preserve stored role rather than accept payload
+    assert.equal(attackerSync.player.role, 'field_agent');
+
+    await disconnectClient(attackerSocket);
+  } finally {
+    await appServer.close();
+  }
+});
