@@ -35,7 +35,6 @@ function getCipherConfig(cipherType) {
 
 export function createPacketFactory({ words = [] } = {}) {
   const queuesByTeam = new Map();
-  let nextId = 1;
 
   function getQueue(team) {
     if (!queuesByTeam.has(team)) {

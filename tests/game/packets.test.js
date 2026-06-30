@@ -18,3 +18,12 @@ test('two Alpha agents get different packets from the team queue', () => {
   assert.equal(first.ciphertext, 'FQUMF');
   assert.equal(second.ciphertext, 'GJYF');
 });
+
+test('generated packet ids are valid UUIDs', () => {
+  const factory = createPacketFactory({ words: ['one'] });
+  const packet = factory.nextPacket({ team: 'Beta', playerId: 'p1', cipherType: 'atbash' });
+  assert.ok(packet);
+  // simple UUID v4 validation regex from RFC 4122 (lower/upper allowed)
+  const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+  assert.match(packet.id, uuidRegex);
+});
