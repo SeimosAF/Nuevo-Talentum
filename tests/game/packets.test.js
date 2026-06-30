@@ -14,7 +14,7 @@ test('two Alpha agents get different packets from the team queue', () => {
   assert.notEqual(first.id, second.id);
   assert.notEqual(first.plaintext, second.plaintext);
   assert.equal(first.cipher_type, 'caesar');
-  assert.equal(first.cipher_key, 5);
+  assert.equal(first.cipher_key, '5');
   assert.equal(first.ciphertext, 'FQUMF');
   assert.equal(second.ciphertext, 'GJYF');
 });

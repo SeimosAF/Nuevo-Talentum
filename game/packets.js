@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import { encodeAtbash, encodeCaesar, encodeVigenere } from './cipher.js';
 
 const DEFAULT_KEYS = {
@@ -9,7 +10,8 @@ const DEFAULT_KEYS = {
 function getCipherConfig(cipherType) {
   if (cipherType === 'caesar') {
     return {
-      cipher_key: DEFAULT_KEYS.caesar,
+      // emit cipher_key as string to satisfy text contract while using numeric key for encryption
+      cipher_key: String(DEFAULT_KEYS.caesar),
       encrypt: (plaintext) => encodeCaesar(plaintext, DEFAULT_KEYS.caesar),
     };
   }
@@ -58,7 +60,7 @@ export function createPacketFactory({ words = [] } = {}) {
       const { cipher_key, encrypt } = getCipherConfig(cipherType);
 
       return {
-        id: `packet-${nextId++}`,
+        id: crypto.randomUUID(),
         team,
         playerId,
         cipher_type: cipherType,
