@@ -50,13 +50,16 @@ export function createPacketFactory({ words = [] } = {}) {
       if (!playerId) throw new Error('playerId is required');
 
       const queue = getQueue(team);
-      const plaintext = queue.shift();
 
-      if (plaintext === undefined) {
+      // validate cipherType/config before consuming the queue so an invalid cipher does not drop a word
+      const { cipher_key, encrypt } = getCipherConfig(cipherType);
+
+      // if the queue is empty, return null without attempting to consume
+      if (queue.length === 0) {
         return null;
       }
 
-      const { cipher_key, encrypt } = getCipherConfig(cipherType);
+      const plaintext = queue.shift();
 
       return {
         id: crypto.randomUUID(),
