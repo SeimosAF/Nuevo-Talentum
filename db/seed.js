@@ -1,8 +1,8 @@
 import fs from 'node:fs';
 
 export function seedDictionary(db) {
-  // ensure uniqueness on word column so INSERT OR IGNORE works
-  db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_word_dictionary_word ON word_dictionary(word);`);
+  // ensure case-insensitive uniqueness on word column so INSERT OR IGNORE works
+  db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_word_dictionary_word ON word_dictionary(word COLLATE NOCASE);`);
 
   const terms = [
     // Credential
@@ -237,7 +237,7 @@ export function seedDictionary(db) {
 
   const insert = db.prepare('INSERT OR IGNORE INTO word_dictionary(word, category) VALUES (?, ?)');
   const insertMany = db.transaction((items) => {
-    for (const it of items) insert.run(it.word, it.category);
+    for (const it of items) insert.run(it.word.toLowerCase(), it.category);
   });
 
   insertMany(terms);
