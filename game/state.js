@@ -68,6 +68,11 @@ export function cipherForTeam(teamOrLevel) {
 }
 
 export function applyFragment(state, teamName) {
+  const team = state.teams?.[teamName];
+  if (!team) {
+    throw new Error(`Unknown team: ${teamName}`);
+  }
+
   if (state.ended || state.status === 'ended') {
     state.ended = true;
     state.status = 'ended';
@@ -76,11 +81,6 @@ export function applyFragment(state, teamName) {
 
   if (state.status !== 'active') {
     return { levelUp: false, ended: false };
-  }
-
-  const team = state.teams?.[teamName];
-  if (!team) {
-    throw new Error(`Unknown team: ${teamName}`);
   }
 
   team.solves += 1;

@@ -56,9 +56,10 @@ test('applyFragment levels up and resets progress at threshold', () => {
   });
 });
 
-test('applyFragment is a no-op while in lobby or paused', () => {
+test('applyFragment is a no-op while in lobby or paused, but still validates team', () => {
   const state = createGameState({ thresholds: { 1: 4 } });
 
+  // known team is no-op
   const lobbyResult = applyFragment(state, 'Alpha');
   assert.deepEqual(lobbyResult, { levelUp: false, ended: false });
   assert.deepEqual(state.teams.Alpha, {
@@ -67,6 +68,9 @@ test('applyFragment is a no-op while in lobby or paused', () => {
     brute_force_progress: 0,
     servers_defeated: 0,
   });
+
+  // unknown team should throw even when not active
+  assert.throws(() => applyFragment(state, 'Unknown'), { message: 'Unknown team: Unknown' });
 
   state.status = 'paused';
   const pausedResult = applyFragment(state, 'Alpha');
@@ -77,6 +81,8 @@ test('applyFragment is a no-op while in lobby or paused', () => {
     brute_force_progress: 0,
     servers_defeated: 0,
   });
+
+  assert.throws(() => applyFragment(state, 'Unknown'), { message: 'Unknown team: Unknown' });
 });
 
 test('applyFragment ends the game when level 3 is completed', () => {
