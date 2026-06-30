@@ -33,6 +33,23 @@ function getCipherConfig(cipherType) {
   throw new Error(`Unsupported cipher type: ${cipherType}`);
 }
 
+export function getActivePacket(state, packetId) {
+  return state?.activePackets?.get(packetId) ?? null;
+}
+
+export function registerActivePacket(state, packet) {
+  if (!state.activePackets) {
+    state.activePackets = new Map();
+  }
+
+  state.activePackets.set(packet.id, packet);
+  return packet;
+}
+
+export function removeActivePacket(state, packetId) {
+  return state?.activePackets?.delete(packetId) ?? false;
+}
+
 export function createPacketFactory({ words = [] } = {}) {
   const queuesByTeam = new Map();
 

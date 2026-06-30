@@ -51,6 +51,7 @@ export function createGameState({ thresholds } = {}) {
     status: 'lobby',
     ended: false,
     thresholds: cloneThresholds(thresholds),
+    activePackets: new Map(),
     teams: TEAM_NAMES.reduce((acc, name) => {
       acc[name] = createTeam();
       return acc;

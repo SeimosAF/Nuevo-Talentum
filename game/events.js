@@ -1,25 +1,40 @@
 import { randomUUID } from 'node:crypto';
 
-import { createGameState } from './state.js';
+import { normalizeAnswer } from './cipher.js';
+import { cipherForTeam, applyFragment, createGameState } from './state.js';
+import { getActivePacket, removeActivePacket } from './packets.js';
 
 function teamRoom(team) {
   return `team:${team}`;
+}
+
+function captainRoom(team) {
+  return `captain:${team}`;
 }
 
 function syncPlayer(socket, state, player) {
   socket.emit('game:state_sync', { state, player });
 }
 
-function ensurePlayerRoom(socket, player) {
-  const nextRoom = teamRoom(player.team);
-  const previousRoom = socket.data.teamRoom;
+function ensurePlayerRooms(socket, player) {
+  const nextRooms = [teamRoom(player.team)];
 
-  if (previousRoom && previousRoom !== nextRoom) {
-    socket.leave(previousRoom);
+  if (player.role === 'captain') {
+    nextRooms.push(captainRoom(player.team));
   }
 
-  socket.join(nextRoom);
-  socket.data.teamRoom = nextRoom;
+  const previousRooms = socket.data.playerRooms ?? [];
+  for (const room of previousRooms) {
+    if (!nextRooms.includes(room)) {
+      socket.leave(room);
+    }
+  }
+
+  for (const room of nextRooms) {
+    socket.join(room);
+  }
+
+  socket.data.playerRooms = nextRooms;
 }
 
 function normalizePlayer(player) {
@@ -63,7 +78,7 @@ export function registerGameEvents(io, { state = createGameState(), playersByTok
       playersByToken.set(token, player);
       socket.data.playerId = player.id;
       claimOwnership(token, socket);
-      ensurePlayerRoom(socket, player);
+      ensurePlayerRooms(socket, player);
       syncPlayer(socket, state, player);
     });
 
@@ -78,8 +93,72 @@ export function registerGameEvents(io, { state = createGameState(), playersByTok
 
       socket.data.playerId = player.id;
       claimOwnership(token, socket);
-      ensurePlayerRoom(socket, player);
+      ensurePlayerRooms(socket, player);
       syncPlayer(socket, state, normalizePlayer(player));
+    });
+
+    socket.on('packet:submit', payload => {
+      const token = socket.data.playerToken;
+      const player = token ? playersByToken.get(token) : null;
+      const packetId = payload?.packetId;
+      const packet = packetId ? getActivePacket(state, packetId) : null;
+      const answer = normalizeAnswer(payload?.answer);
+      const isCorrect =
+        Boolean(player && packet) &&
+        packet.playerId === player.id &&
+        normalizeAnswer(packet.plaintext) === answer;
+
+      if (!isCorrect) {
+        socket.emit('packet:result', {
+          correct: false,
+          packetId,
+          message: 'Incorrect submission.',
+        });
+        return;
+      }
+
+      packet.status = 'solved';
+      packet.solved_at = new Date().toISOString();
+      removeActivePacket(state, packet.id);
+
+      socket.emit('packet:result', {
+        correct: true,
+        packetId: packet.id,
+        message: 'Correct submission.',
+      });
+
+      const fragment = {
+        word: packet.plaintext,
+        agentNickname: player.nickname,
+        agent: player.nickname,
+        fragmentId: randomUUID(),
+        timestamp: Date.now(),
+      };
+
+      io.to(captainRoom(player.team)).emit('fragment:new', fragment);
+
+      const { levelUp, ended } = applyFragment(state, player.team);
+      const team = state.teams[player.team];
+
+      io.emit('team:progress_update', {
+        teamId: player.team,
+        progress: team.brute_force_progress,
+        level: team.level,
+      });
+
+      if (levelUp) {
+        io.emit('team:level_up', {
+          teamId: player.team,
+          newLevel: team.level,
+          cipherType: cipherForTeam(team.level),
+        });
+      }
+
+      if (ended) {
+        io.emit('game:ended', {
+          winnerTeam: player.team,
+        });
+      }
     });
   });
 
