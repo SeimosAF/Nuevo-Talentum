@@ -66,8 +66,9 @@ async function createGameLoopHarness() {
   state.status = 'active';
   state.activePackets = new Map();
   const playersByToken = new Map();
+  const packetFactory = createPacketFactory({ words: ['root', 'payload', 'exploit'] });
 
-  registerGameEvents(ioServer, { state, playersByToken });
+  registerGameEvents(ioServer, { state, playersByToken, packetFactory });
 
   await new Promise((resolve, reject) => {
     app.listen(0, '127.0.0.1');
@@ -96,7 +97,16 @@ async function registerPlayer(socket, nickname, team) {
   return sync.player;
 }
 
-test('correct packet submission emits fragment and progress updates', async () => {
+async function registerFieldAgent(socket, nickname, team) {
+  const syncPromise = waitForEvent(socket, 'game:state_sync');
+  const packetPromise = waitForEvent(socket, 'packet:assigned');
+  socket.emit('player:register', { nickname, team });
+
+  const [sync, packet] = await Promise.all([syncPromise, packetPromise]);
+  return { player: sync.player, packet };
+}
+
+test('correct packet submission emits fragment, progress, and next packet assignment', async () => {
   const harness = await createGameLoopHarness();
   let captainSocket;
   let agentSocket;
@@ -110,26 +120,25 @@ test('correct packet submission emits fragment and progress updates', async () =
     await captainReconnectPromise;
 
     agentSocket = await connectClient(harness.port);
-    const agentPlayer = await registerPlayer(agentSocket, 'Nova', 'Alpha');
+    const { player: agentPlayer, packet } = await registerFieldAgent(agentSocket, 'Nova', 'Alpha');
 
-    const packet = createPacketFactory({ words: ['root'] }).nextPacket({
-      team: 'Alpha',
-      playerId: agentPlayer.id,
-      cipherType: 'caesar',
-    });
-    harness.state.activePackets.set(packet.id, packet);
+    assert.equal(packet.playerId, agentPlayer.id);
+    assert.equal(packet.team, 'Alpha');
+    assert.equal(harness.state.activePackets.has(packet.id), true);
 
     const fragmentPromise = waitForEvent(captainSocket, 'fragment:new');
     const progressPromiseAgent = waitForEvent(agentSocket, 'team:progress_update');
     const progressPromiseCaptain = waitForEvent(captainSocket, 'team:progress_update');
     const resultPromise = waitForEvent(agentSocket, 'packet:result');
+    const nextPacketPromise = waitForEvent(agentSocket, 'packet:assigned');
 
-    agentSocket.emit('packet:submit', { packetId: packet.id, answer: ' ROOT ' });
+    agentSocket.emit('packet:submit', { packetId: packet.id, answer: packet.plaintext });
 
     const result = await resultPromise;
     const fragment = await fragmentPromise;
     const progressAgent = await progressPromiseAgent;
     const progressCaptain = await progressPromiseCaptain;
+    const nextPacket = await nextPacketPromise;
 
     assert.deepEqual(result, {
       correct: true,
@@ -137,6 +146,10 @@ test('correct packet submission emits fragment and progress updates', async () =
       message: 'Correct submission.',
     });
     assert.equal(harness.state.activePackets.has(packet.id), false);
+    assert.equal(nextPacket.playerId, agentPlayer.id);
+    assert.equal(nextPacket.team, 'Alpha');
+    assert.equal(nextPacket.id !== packet.id, true);
+    assert.equal(harness.state.activePackets.has(nextPacket.id), true);
     assert.equal(fragment.word, packet.plaintext);
     assert.equal(fragment.agentNickname, 'Nova');
     assert.equal(fragment.agent, 'Nova');

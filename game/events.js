@@ -2,7 +2,27 @@ import { randomUUID } from 'node:crypto';
 
 import { normalizeAnswer } from './cipher.js';
 import { cipherForTeam, applyFragment, createGameState } from './state.js';
-import { getActivePacket, removeActivePacket } from './packets.js';
+import {
+  createPacketFactory,
+  getActivePacket,
+  registerActivePacket,
+  removeActivePacket,
+} from './packets.js';
+
+const DEFAULT_PACKET_WORDS = [
+  'root',
+  'admin',
+  'payload',
+  'exploit',
+  'bypass',
+  'hash',
+  'firewall',
+  'gateway',
+  'proxy',
+  'packet',
+  'token',
+  'sudo',
+];
 
 function teamRoom(team) {
   return `team:${team}`;
@@ -44,8 +64,52 @@ function normalizePlayer(player) {
   };
 }
 
-export function registerGameEvents(io, { state = createGameState(), playersByToken = new Map() } = {}) {
+function getActivePacketForPlayer(state, playerId) {
+  for (const packet of state.activePackets?.values() ?? []) {
+    if (packet.playerId === playerId && packet.status === 'active') {
+      return packet;
+    }
+  }
+
+  return null;
+}
+
+function assignPacketToPlayer(socket, state, player, packetFactory) {
+  if (!player || player.role === 'captain') {
+    return null;
+  }
+
+  const existingPacket = getActivePacketForPlayer(state, player.id);
+  if (existingPacket) {
+    socket.emit('packet:assigned', existingPacket);
+    return existingPacket;
+  }
+
+  const packet = packetFactory.nextPacket({
+    team: player.team,
+    playerId: player.id,
+    cipherType: cipherForTeam(state.teams[player.team]),
+  });
+
+  if (!packet) {
+    return null;
+  }
+
+  registerActivePacket(state, packet);
+  socket.emit('packet:assigned', packet);
+  return packet;
+}
+
+export function registerGameEvents(
+  io,
+  {
+    state = createGameState(),
+    playersByToken = new Map(),
+    packetFactory: providedPacketFactory,
+  } = {},
+) {
   const activeSocketsByToken = new Map();
+  const packetFactory = providedPacketFactory ?? createPacketFactory({ words: DEFAULT_PACKET_WORDS });
 
   function claimOwnership(token, socket) {
     const previousSocket = activeSocketsByToken.get(token);
@@ -80,6 +144,7 @@ export function registerGameEvents(io, { state = createGameState(), playersByTok
       claimOwnership(token, socket);
       ensurePlayerRooms(socket, player);
       syncPlayer(socket, state, player);
+      assignPacketToPlayer(socket, state, player, packetFactory);
     });
 
     socket.on('player:reconnect', payload => {
@@ -95,6 +160,7 @@ export function registerGameEvents(io, { state = createGameState(), playersByTok
       claimOwnership(token, socket);
       ensurePlayerRooms(socket, player);
       syncPlayer(socket, state, normalizePlayer(player));
+      assignPacketToPlayer(socket, state, normalizePlayer(player), packetFactory);
     });
 
     socket.on('packet:submit', payload => {
@@ -158,7 +224,10 @@ export function registerGameEvents(io, { state = createGameState(), playersByTok
         io.emit('game:ended', {
           winnerTeam: player.team,
         });
+        return;
       }
+
+      assignPacketToPlayer(socket, state, player, packetFactory);
     });
   });
 
