@@ -30,29 +30,39 @@ function normalizePlayer(player) {
 }
 
 export function registerGameEvents(io, { state = createGameState(), playersByToken = new Map() } = {}) {
+  const activeSocketsByToken = new Map();
+
+  function claimOwnership(token, socket) {
+    const previousSocket = activeSocketsByToken.get(token);
+
+    activeSocketsByToken.set(token, socket);
+    socket.data.playerToken = token;
+
+    socket.once('disconnect', () => {
+      if (activeSocketsByToken.get(token) === socket) {
+        activeSocketsByToken.delete(token);
+      }
+    });
+
+    if (previousSocket && previousSocket !== socket && previousSocket.connected) {
+      previousSocket.disconnect(true);
+    }
+  }
+
   io.on('connection', socket => {
     socket.on('player:register', payload => {
-      const token = payload?.token ?? randomUUID();
-      const existing = playersByToken.get(token);
-      const player = normalizePlayer(
-        existing
-          ? {
-              ...existing,
-              nickname: payload?.nickname ?? existing.nickname,
-              team: payload?.team ?? existing.team,
-            }
-          : {
-              id: randomUUID(),
-              nickname: payload?.nickname ?? 'Anonymous',
-              team: payload?.team ?? 'Alpha',
-              token,
-              role: 'field_agent',
-            },
-      );
+      const token = randomUUID();
+      const player = normalizePlayer({
+        id: randomUUID(),
+        nickname: payload?.nickname ?? 'Anonymous',
+        team: payload?.team ?? 'Alpha',
+        token,
+        role: 'field_agent',
+      });
 
       playersByToken.set(token, player);
-      socket.data.playerToken = token;
       socket.data.playerId = player.id;
+      claimOwnership(token, socket);
       ensurePlayerRoom(socket, player);
       syncPlayer(socket, state, player);
     });
@@ -66,8 +76,8 @@ export function registerGameEvents(io, { state = createGameState(), playersByTok
         return;
       }
 
-      socket.data.playerToken = token;
       socket.data.playerId = player.id;
+      claimOwnership(token, socket);
       ensurePlayerRoom(socket, player);
       syncPlayer(socket, state, normalizePlayer(player));
     });

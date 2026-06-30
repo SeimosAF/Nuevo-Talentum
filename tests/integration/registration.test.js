@@ -47,35 +47,39 @@ async function connectClient(port) {
   return socket;
 }
 
-test('player register and reconnect restores identity from token', async () => {
+async function disconnectClient(socket) {
+  const disconnected = new Promise(resolve => socket.once('disconnect', resolve));
+  socket.disconnect();
+  await disconnected;
+}
+
+test('player register issues a server token and reconnect restores identity', async () => {
   const { appServer, port } = await createServer({ port: 0, inMemoryDb: true });
 
   try {
-    const token = 'token-123';
     const firstSocket = await connectClient(port);
 
     const firstSyncPromise = waitForEvent(firstSocket, 'game:state_sync');
     firstSocket.emit('player:register', {
       nickname: 'Nova',
       team: 'Alpha',
-      token,
+      token: 'token-123',
     });
 
     const firstSync = await firstSyncPromise;
     assert.equal(firstSync.player.nickname, 'Nova');
     assert.equal(firstSync.player.team, 'Alpha');
-    assert.equal(firstSync.player.token, token);
+    assert.notEqual(firstSync.player.token, 'token-123');
     assert.equal(firstSync.player.role, 'field_agent');
     assert.equal(firstSync.state.status, 'lobby');
 
+    const issuedToken = firstSync.player.token;
     const playerId = firstSync.player.id;
-    const firstDisconnect = new Promise(resolve => firstSocket.once('disconnect', resolve));
-    firstSocket.disconnect();
-    await firstDisconnect;
+    await disconnectClient(firstSocket);
 
     const secondSocket = await connectClient(port);
     const secondSyncPromise = waitForEvent(secondSocket, 'game:state_sync');
-    secondSocket.emit('player:reconnect', { token });
+    secondSocket.emit('player:reconnect', { token: issuedToken });
 
     const secondSync = await secondSyncPromise;
     assert.equal(secondSync.player.id, playerId);
@@ -83,9 +87,100 @@ test('player register and reconnect restores identity from token', async () => {
     assert.equal(secondSync.player.team, 'Alpha');
     assert.equal(secondSync.player.role, 'field_agent');
 
-    const secondDisconnect = new Promise(resolve => secondSocket.once('disconnect', resolve));
-    secondSocket.disconnect();
-    await secondDisconnect;
+    await disconnectClient(secondSocket);
+  } finally {
+    await appServer.close();
+  }
+});
+
+test('reused registration token cannot mutate an existing player', async () => {
+  const { appServer, port } = await createServer({ port: 0, inMemoryDb: true });
+
+  try {
+    const firstSocket = await connectClient(port);
+    const firstSyncPromise = waitForEvent(firstSocket, 'game:state_sync');
+    firstSocket.emit('player:register', {
+      nickname: 'Nova',
+      team: 'Alpha',
+    });
+
+    const firstSync = await firstSyncPromise;
+    const originalToken = firstSync.player.token;
+
+    const attackerSocket = await connectClient(port);
+    const attackerSyncPromise = waitForEvent(attackerSocket, 'game:state_sync');
+    attackerSocket.emit('player:register', {
+      nickname: 'Viper',
+      team: 'Beta',
+      token: originalToken,
+    });
+
+    const attackerSync = await attackerSyncPromise;
+    assert.notEqual(attackerSync.player.token, originalToken);
+    assert.notEqual(attackerSync.player.id, firstSync.player.id);
+    assert.equal(attackerSync.player.nickname, 'Viper');
+    assert.equal(attackerSync.player.team, 'Beta');
+
+    await disconnectClient(firstSocket);
+
+    const probeSocket = await connectClient(port);
+    const probeSyncPromise = waitForEvent(probeSocket, 'game:state_sync');
+    probeSocket.emit('player:reconnect', { token: originalToken });
+
+    const probeSync = await probeSyncPromise;
+    assert.equal(probeSync.player.id, firstSync.player.id);
+    assert.equal(probeSync.player.nickname, 'Nova');
+    assert.equal(probeSync.player.team, 'Alpha');
+
+    await disconnectClient(attackerSocket);
+    await disconnectClient(probeSocket);
+  } finally {
+    await appServer.close();
+  }
+});
+
+test('unknown reconnect token returns a null player', async () => {
+  const { appServer, port } = await createServer({ port: 0, inMemoryDb: true });
+
+  try {
+    const socket = await connectClient(port);
+    const syncPromise = waitForEvent(socket, 'game:state_sync');
+    socket.emit('player:reconnect', { token: 'missing-token' });
+
+    const sync = await syncPromise;
+    assert.equal(sync.player, null);
+
+    await disconnectClient(socket);
+  } finally {
+    await appServer.close();
+  }
+});
+
+test('reconnect transfers ownership to the latest socket', async () => {
+  const { appServer, port } = await createServer({ port: 0, inMemoryDb: true });
+
+  try {
+    const firstSocket = await connectClient(port);
+    const firstSyncPromise = waitForEvent(firstSocket, 'game:state_sync');
+    firstSocket.emit('player:register', {
+      nickname: 'Nova',
+      team: 'Alpha',
+    });
+
+    const firstSync = await firstSyncPromise;
+    const token = firstSync.player.token;
+
+    const secondSocket = await connectClient(port);
+    const firstDisconnectPromise = new Promise(resolve => firstSocket.once('disconnect', resolve));
+    const secondSyncPromise = waitForEvent(secondSocket, 'game:state_sync');
+    secondSocket.emit('player:reconnect', { token });
+
+    const secondSync = await secondSyncPromise;
+    assert.equal(secondSync.player.token, token);
+    await firstDisconnectPromise;
+    assert.equal(firstSocket.connected, false);
+
+    await disconnectClient(secondSocket);
   } finally {
     await appServer.close();
   }
