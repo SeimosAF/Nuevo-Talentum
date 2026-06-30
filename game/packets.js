@@ -1,0 +1,72 @@
+import { encodeAtbash, encodeCaesar, encodeVigenere } from './cipher.js';
+
+const DEFAULT_KEYS = {
+  caesar: 5,
+  vigenere: 'SOLS',
+  atbash: null,
+};
+
+function getCipherConfig(cipherType) {
+  if (cipherType === 'caesar') {
+    return {
+      cipher_key: DEFAULT_KEYS.caesar,
+      encrypt: (plaintext) => encodeCaesar(plaintext, DEFAULT_KEYS.caesar),
+    };
+  }
+
+  if (cipherType === 'vigenere') {
+    return {
+      cipher_key: DEFAULT_KEYS.vigenere,
+      encrypt: (plaintext) => encodeVigenere(plaintext, DEFAULT_KEYS.vigenere),
+    };
+  }
+
+  if (cipherType === 'atbash') {
+    return {
+      cipher_key: DEFAULT_KEYS.atbash,
+      encrypt: (plaintext) => encodeAtbash(plaintext),
+    };
+  }
+
+  throw new Error(`Unsupported cipher type: ${cipherType}`);
+}
+
+export function createPacketFactory({ words = [] } = {}) {
+  const queuesByTeam = new Map();
+  let nextId = 1;
+
+  function getQueue(team) {
+    if (!queuesByTeam.has(team)) {
+      queuesByTeam.set(team, [...words]);
+    }
+
+    return queuesByTeam.get(team);
+  }
+
+  return {
+    nextPacket({ team, playerId, cipherType }) {
+      if (!team) throw new Error('team is required');
+      if (!playerId) throw new Error('playerId is required');
+
+      const queue = getQueue(team);
+      const plaintext = queue.shift();
+
+      if (plaintext === undefined) {
+        return null;
+      }
+
+      const { cipher_key, encrypt } = getCipherConfig(cipherType);
+
+      return {
+        id: `packet-${nextId++}`,
+        team,
+        playerId,
+        cipher_type: cipherType,
+        plaintext,
+        ciphertext: encrypt(plaintext),
+        cipher_key,
+        status: 'active',
+      };
+    },
+  };
+}
