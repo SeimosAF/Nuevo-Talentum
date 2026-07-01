@@ -156,3 +156,128 @@ test('bootAdminController authenticates with a key and updates the status hook',
     globalThis.__NUEVO_TALENTUM_PLAYER__ = originalPlayer;
   }
 });
+
+// New tests for submit-path behavior
+
+test('clicking submit emits admin:authenticate with trimmed key and stores it', () => {
+  const originalWindow = globalThis.window;
+  const originalStorage = globalThis.localStorage;
+
+  const fakeSocket = createFakeSocket();
+  const statusElement = { textContent: '' };
+
+  const adminKeyInput = {
+    value: '  my-secret-key  ',
+    addEventListener(event, handler) {
+      this[`on${event}`] = handler;
+    },
+  };
+
+  const adminSubmit = {
+    addEventListener(event, handler) {
+      this[`on${event}`] = handler;
+    },
+  };
+
+  const mount = {
+    dataset: { activeTab: 'players' },
+    querySelectorAll() { return []; },
+    querySelector(selector) {
+      if (selector === '[data-admin-key-input]') return adminKeyInput;
+      if (selector === '[data-admin-key-submit]') return adminSubmit;
+      if (selector === '[data-admin-status]') return statusElement;
+      return null;
+    },
+  };
+
+  const document = { querySelector(selector) { return selector === '[data-admin-app]' ? mount : null; } };
+
+  try {
+    globalThis.localStorage = createMemoryStorage({ 'nuevo-talentum:socket-token': 'player-token' });
+    globalThis.window = { io: () => fakeSocket, location: { origin: 'http://127.0.0.1:3000' } };
+
+    bootAdminController(document);
+
+    // simulate click
+    if (typeof adminSubmit.onclick === 'function') adminSubmit.onclick();
+
+    const authEvent = fakeSocket.emitted.find(e => e.event === 'admin:authenticate');
+    assert.ok(authEvent, 'expected admin:authenticate to be emitted');
+    assert.equal(authEvent.payload.key, 'my-secret-key');
+
+    // stored in admin-key storage
+    assert.equal(globalThis.localStorage.getItem('nuevo-talentum:admin-key'), 'my-secret-key');
+  } finally {
+    globalThis.window = originalWindow;
+    globalThis.localStorage = originalStorage;
+  }
+});
+
+test('clicking submit with empty/whitespace clears the admin-key storage', () => {
+  const originalWindow = globalThis.window;
+  const originalStorage = globalThis.localStorage;
+
+  const fakeSocket = createFakeSocket();
+  const adminKeyInput = { value: '   ', addEventListener() {} };
+  const adminSubmit = { addEventListener(event, handler) { this[`on${event}`] = handler; } };
+
+  const mount = {
+    dataset: { activeTab: 'players' },
+    querySelectorAll() { return []; },
+    querySelector(selector) {
+      if (selector === '[data-admin-key-input]') return adminKeyInput;
+      if (selector === '[data-admin-key-submit]') return adminSubmit;
+      return null;
+    },
+  };
+
+  const document = { querySelector(selector) { return selector === '[data-admin-app]' ? mount : null; } };
+
+  try {
+    globalThis.localStorage = createMemoryStorage({ 'nuevo-talentum:socket-token': 'player-token', 'nuevo-talentum:admin-key': 'keep-me' });
+    globalThis.window = { io: () => fakeSocket, location: { origin: 'http://127.0.0.1:3000' } };
+
+    bootAdminController(document);
+
+    // simulate click to trigger storage removal
+    if (typeof adminSubmit.onclick === 'function') adminSubmit.onclick();
+
+    assert.equal(globalThis.localStorage.getItem('nuevo-talentum:admin-key'), null);
+  } finally {
+    globalThis.window = originalWindow;
+    globalThis.localStorage = originalStorage;
+  }
+});
+
+test('connect-time auth prefers trimmed input over stored admin key and player token', () => {
+  const originalWindow = globalThis.window;
+  const originalStorage = globalThis.localStorage;
+
+  const fakeSocket = createFakeSocket();
+  const adminKeyInput = { value: '  connect-key  ', addEventListener() {} };
+
+  const mount = {
+    dataset: { activeTab: 'players' },
+    querySelectorAll() { return []; },
+    querySelector(selector) {
+      if (selector === '[data-admin-key-input]') return adminKeyInput;
+      return null;
+    },
+  };
+
+  const document = { querySelector(selector) { return selector === '[data-admin-app]' ? mount : null; } };
+
+  try {
+    globalThis.localStorage = createMemoryStorage({ 'nuevo-talentum:socket-token': 'player-token', 'nuevo-talentum:admin-key': 'stored-admin' });
+    globalThis.window = { io: () => fakeSocket, location: { origin: 'http://127.0.0.1:3000' } };
+
+    bootAdminController(document);
+
+    const authEvent = fakeSocket.emitted.find(e => e.event === 'admin:authenticate');
+    assert.ok(authEvent, 'expected admin:authenticate on connect');
+    assert.equal(authEvent.payload.key, 'connect-key');
+  } finally {
+    globalThis.window = originalWindow;
+    globalThis.localStorage = originalStorage;
+  }
+});
