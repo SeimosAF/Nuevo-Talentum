@@ -22,6 +22,13 @@ function createTeam() {
   };
 }
 
+function resetTeam(team) {
+  team.level = 1;
+  team.solves = 0;
+  team.brute_force_progress = 0;
+  team.servers_defeated = 0;
+}
+
 function getSolvedBeforeCurrentLevel(team, thresholds) {
   let solvedBeforeCurrentLevel = 0;
 
@@ -57,6 +64,28 @@ export function createGameState({ thresholds } = {}) {
       return acc;
     }, {}),
   };
+}
+
+export function resetGameState(state) {
+  state.status = 'lobby';
+  state.ended = false;
+
+  if (state.activePackets instanceof Map) {
+    state.activePackets.clear();
+  } else {
+    state.activePackets = new Map();
+  }
+
+  for (const team of Object.values(state.teams ?? {})) {
+    resetTeam(team);
+  }
+
+  return state;
+}
+
+export function setSolveThreshold(state, level, value) {
+  state.thresholds[level] = value;
+  return state;
 }
 
 export function cipherForTeam(teamOrLevel) {

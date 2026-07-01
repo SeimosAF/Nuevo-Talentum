@@ -1,7 +1,13 @@
 import { randomUUID } from 'node:crypto';
 
 import { normalizeAnswer } from './cipher.js';
-import { cipherForTeam, applyFragment, createGameState } from './state.js';
+import {
+  applyFragment,
+  cipherForTeam,
+  createGameState,
+  resetGameState,
+  setSolveThreshold,
+} from './state.js';
 import { WORD_DICTIONARY_WORDS } from '../db/seed.js';
 import {
   createPacketFactory,
@@ -48,6 +54,80 @@ function normalizePlayer(player) {
     ...player,
     role: player.role ?? 'field_agent',
   };
+}
+
+function emitAdminError(socket, code, message) {
+  socket.emit('admin:error', { code, message });
+}
+
+function getPlayerById(playersByToken, playerId) {
+  for (const player of playersByToken.values()) {
+    if (player.id === playerId) {
+      return player;
+    }
+  }
+
+  return null;
+}
+
+function getPlayersForTeam(playersByToken, teamId) {
+  return [...playersByToken.values()].filter(player => player.team === teamId);
+}
+
+function getConnectedPlayerSocket(activeSocketsByToken, player) {
+  return player?.token ? activeSocketsByToken.get(player.token) ?? null : null;
+}
+
+function syncConnectedPlayer(socket, state, player) {
+  if (!socket || !player) {
+    return;
+  }
+
+  ensurePlayerRooms(socket, player);
+  syncPlayer(socket, state, normalizePlayer(player));
+}
+
+function demoteCaptainsInTeam(state, playersByToken, activeSocketsByToken, teamId, exceptPlayerId) {
+  for (const player of getPlayersForTeam(playersByToken, teamId)) {
+    if (player.id === exceptPlayerId || player.role !== 'captain') {
+      continue;
+    }
+
+    player.role = 'field_agent';
+    syncConnectedPlayer(getConnectedPlayerSocket(activeSocketsByToken, player), state, player);
+  }
+}
+
+function promoteCaptain(state, playersByToken, activeSocketsByToken, player) {
+  player.role = 'captain';
+  syncConnectedPlayer(getConnectedPlayerSocket(activeSocketsByToken, player), state, player);
+  return player;
+}
+
+function assignCaptainToPlayer(state, playersByToken, activeSocketsByToken, teamId, playerId) {
+  const team = state.teams?.[teamId];
+  if (!team) {
+    return { error: { code: 'team_not_found', message: `Unknown team: ${teamId}` } };
+  }
+
+  const player = getPlayerById(playersByToken, playerId);
+  if (!player) {
+    return { error: { code: 'player_not_found', message: `Unknown player: ${playerId}` } };
+  }
+
+  if (player.team !== teamId) {
+    return {
+      error: {
+        code: 'player_not_on_team',
+        message: `Player ${playerId} is not on team ${teamId}.`,
+      },
+    };
+  }
+
+  demoteCaptainsInTeam(state, playersByToken, activeSocketsByToken, teamId, player.id);
+  promoteCaptain(state, playersByToken, activeSocketsByToken, player);
+
+  return { player };
 }
 
 function getActivePacketForPlayer(state, playerId) {
@@ -235,6 +315,120 @@ export function registerGameEvents(
       if (state.status === 'active') {
         assignPacketToPlayer(socket, state, player, packetFactory);
       }
+    });
+
+    socket.on('admin:assign_captain', payload => {
+      const result = assignCaptainToPlayer(
+        state,
+        playersByToken,
+        activeSocketsByToken,
+        payload?.teamId,
+        payload?.playerId,
+      );
+
+      if (result.error) {
+        emitAdminError(socket, result.error.code, result.error.message);
+      }
+    });
+
+    socket.on('admin:random_captain', payload => {
+      const teamId = payload?.teamId;
+      if (!state.teams?.[teamId]) {
+        emitAdminError(socket, 'team_not_found', `Unknown team: ${teamId}`);
+        return;
+      }
+
+      const eligiblePlayers = getPlayersForTeam(playersByToken, teamId).filter(
+        player => player.role === 'field_agent',
+      );
+
+      if (eligiblePlayers.length === 0) {
+        emitAdminError(socket, 'no_eligible_field_agents', `No eligible field agents found for ${teamId}.`);
+        return;
+      }
+
+      const chosenPlayer = eligiblePlayers[Math.floor(Math.random() * eligiblePlayers.length)];
+      assignCaptainToPlayer(state, playersByToken, activeSocketsByToken, teamId, chosenPlayer.id);
+    });
+
+    socket.on('admin:start', () => {
+      if (state.status !== 'lobby') {
+        emitAdminError(socket, 'not_in_lobby', 'Game can only be started from the lobby.');
+        return;
+      }
+
+      for (const teamId of Object.keys(state.teams ?? {})) {
+        const captainCount = getPlayersForTeam(playersByToken, teamId).filter(
+          player => player.role === 'captain',
+        ).length;
+
+        if (captainCount === 0) {
+          emitAdminError(socket, 'missing_captains', 'Each team needs a captain before starting.');
+          return;
+        }
+
+        if (captainCount !== 1) {
+          emitAdminError(socket, 'invalid_captain_setup', 'Each team must have exactly one captain before starting.');
+          return;
+        }
+      }
+
+      state.status = 'active';
+      state.ended = false;
+      io.emit('game:started', {});
+    });
+
+    socket.on('admin:pause', () => {
+      if (state.status !== 'active') {
+        emitAdminError(socket, 'not_active', 'Game must be active before it can be paused.');
+        return;
+      }
+
+      state.status = 'paused';
+      io.emit('game:paused', {});
+    });
+
+    socket.on('admin:resume', () => {
+      if (state.status !== 'paused') {
+        emitAdminError(socket, 'not_paused', 'Game must be paused before it can be resumed.');
+        return;
+      }
+
+      state.status = 'active';
+      io.emit('game:resumed', {});
+    });
+
+    socket.on('admin:reset', () => {
+      resetGameState(state);
+
+      for (const player of playersByToken.values()) {
+        player.role = 'field_agent';
+        syncConnectedPlayer(getConnectedPlayerSocket(activeSocketsByToken, player), state, player);
+      }
+
+      io.emit('game:reset', {});
+    });
+
+    socket.on('admin:set_solve_threshold', payload => {
+      if (state.status !== 'lobby') {
+        emitAdminError(socket, 'not_in_lobby', 'Solve thresholds can only be changed in the lobby.');
+        return;
+      }
+
+      const level = Number(payload?.level);
+      const value = Number(payload?.value);
+
+      if (
+        !Number.isInteger(level) ||
+        !Object.prototype.hasOwnProperty.call(state.thresholds ?? {}, level) ||
+        !Number.isInteger(value) ||
+        value <= 0
+      ) {
+        emitAdminError(socket, 'invalid_threshold', 'Solve threshold values must be positive integers.');
+        return;
+      }
+
+      setSolveThreshold(state, level, value);
     });
   });
 
