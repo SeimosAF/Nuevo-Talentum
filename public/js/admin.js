@@ -1,4 +1,4 @@
-import { getStoredToken, setStoredToken, requireRole } from './socket-client.js';
+import { createSocketClient, getStoredToken, setStoredToken } from './socket-client.js';
 
 const TAB_NAMES = ['players', 'controls', 'log'];
 
@@ -56,24 +56,25 @@ export function bootAdminController(root = globalThis.document) {
   const mount = root.querySelector('[data-admin-app]');
   if (!mount) return null;
 
-  // Guard: require a stored token and a player with admin/facilitator role.
+  // Guard: require a stored token. Do not rely on a global player role here —
+  // admin auth is handled via socket events (admin:authenticate -> admin:authenticated/admin:error).
   const token = getStoredToken();
-  const player = globalThis.__NUEVO_TALENTUM_PLAYER__ ?? null;
 
   if (!token) {
     redirectTo('/');
     return null;
   }
 
-  if (!player || !(requireRole('admin', player) || requireRole('facilitator', player))) {
-    redirectTo('/');
-    return null;
-  }
-
   mount.dataset.controllerReady = 'true';
+  mount.dataset.adminAuthorized = 'false';
 
-  // reflect role on mount for tests and behavior parity with other controllers
-  mount.dataset.playerRole = player.role ?? '';
+  // reflect role on mount when available (tests and parity with other controllers)
+  const player = globalThis.__NUEVO_TALENTUM_PLAYER__ ?? null;
+  if (player) {
+    mount.dataset.playerRole = player.role ?? '';
+  } else {
+    mount.dataset.playerRole = '';
+  }
 
   const state = nextTabState('players', mount.dataset?.activeTab);
   applyAdminTabState(mount, state);
@@ -97,6 +98,47 @@ export function bootAdminController(root = globalThis.document) {
 
     tokenInput.addEventListener?.('change', () => {
       setStoredToken(tokenInput.value);
+      // if client exists, attempt to re-authenticate with new token
+      if (client?.socket?.emit) {
+        try {
+          client.socket.emit('admin:authenticate', { token: tokenInput.value });
+        } catch {}
+      }
+    });
+  }
+
+  // Create socket client and attempt admin authentication if socket available.
+  const client = createSocketClient({
+    role: 'admin',
+    onConnect: api => {
+      // prefer explicit token input, then stored token
+      const attemptToken = tokenInput?.value || getStoredToken() || token;
+      if (attemptToken && api?.socket?.emit) {
+        try {
+          api.socket.emit('admin:authenticate', { token: attemptToken });
+        } catch {}
+      }
+    },
+    onDisconnect: () => {
+      mount.dataset.adminAuthorized = 'false';
+    },
+    onConnectError: () => {
+      mount.dataset.adminAuthorized = 'false';
+    },
+  });
+
+  if (client?.socket) {
+    client.socket.on('admin:authenticated', payload => {
+      mount.dataset.adminAuthorized = 'true';
+      const admin = payload?.admin ?? null;
+      if (admin) {
+        globalThis.__NUEVO_TALENTUM_PLAYER__ = admin;
+        mount.dataset.playerRole = admin.role ?? '';
+      }
+    });
+
+    client.socket.on('admin:error', () => {
+      mount.dataset.adminAuthorized = 'false';
     });
   }
 
@@ -104,8 +146,10 @@ export function bootAdminController(root = globalThis.document) {
     mount,
     state,
     token,
+    client,
   };
 }
+
 
 if (typeof document !== 'undefined') {
   if (document.readyState === 'loading') {
