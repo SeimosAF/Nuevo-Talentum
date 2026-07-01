@@ -1,4 +1,4 @@
-import { requireRole } from './socket-client.js';
+import { createSocketClient, getStoredToken, requireRole, setStoredToken } from './socket-client.js';
 
 const TAB_NAMES = ['feed', 'attack', 'status'];
 
@@ -25,8 +25,14 @@ function activeTabFromState(state) {
   return 'status';
 }
 
-function getCaptainPlayer(root = globalThis) {
-  return root?.__NUEVO_TALENTUM_PLAYER__ ?? null;
+function redirectTo(path) {
+  const location = globalThis.window?.location ?? globalThis.location ?? null;
+  if (typeof location?.replace === 'function') {
+    location.replace(path);
+    return true;
+  }
+
+  return false;
 }
 
 function applyCaptainTabState(root, state) {
@@ -44,14 +50,31 @@ function applyCaptainTabState(root, state) {
   });
 }
 
+function handleCaptainStateSync(mount, payload) {
+  const player = payload?.player ?? null;
+  globalThis.__NUEVO_TALENTUM_PLAYER__ = player;
+
+  if (!player) {
+    setStoredToken(null);
+    redirectTo('/');
+    return;
+  }
+
+  mount.dataset.playerRole = player.role ?? '';
+
+  if (!requireRole('captain', player)) {
+    redirectTo('/field-agent');
+  }
+}
+
 export function bootCaptainController(root = globalThis.document) {
   if (!root?.querySelector) return null;
 
   const mount = root.querySelector('[data-captain-app]');
   if (!mount) return null;
 
-  const player = getCaptainPlayer(globalThis);
-  if (player && !requireRole('captain', player)) {
+  if (!getStoredToken()) {
+    redirectTo('/');
     return null;
   }
 
@@ -70,7 +93,18 @@ export function bootCaptainController(root = globalThis.document) {
     });
   });
 
-  return state;
+  const client = createSocketClient({
+    role: 'captain',
+    onStateSync: payload => {
+      handleCaptainStateSync(mount, payload);
+    },
+  });
+
+  return {
+    mount,
+    state,
+    client,
+  };
 }
 
 if (typeof document !== 'undefined') {

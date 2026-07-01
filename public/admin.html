@@ -8,7 +8,7 @@
     <link rel="stylesheet" href="/css/admin.css">
   </head>
   <body>
-    <main class="app-shell app-shell--admin">
+    <main class="app-shell app-shell--admin" data-admin-app data-active-tab="players">
       <header class="page-header card">
         <p class="eyebrow">Admin</p>
         <h1>Operations panel</h1>
@@ -16,25 +16,27 @@
       </header>
 
       <nav class="tabs card" aria-label="Admin sections">
-        <button id="admin-players-tab" class="tab" type="button">Players</button>
-        <button id="admin-controls-tab" class="tab" type="button">Controls</button>
-        <button id="admin-log-tab" class="tab" type="button">Log</button>
+        <button id="admin-players-tab" class="tab" type="button" data-tab="players" aria-pressed="true">Players</button>
+        <button id="admin-controls-tab" class="tab" type="button" data-tab="controls" aria-pressed="false">Controls</button>
+        <button id="admin-log-tab" class="tab" type="button" data-tab="log" aria-pressed="false">Log</button>
       </nav>
 
-      <section id="admin-players" class="card panel">
+      <section id="admin-players" class="card panel" data-tab-panel data-tab="players">
         <h2>Players</h2>
         <p>Players placeholder.</p>
       </section>
 
-      <section id="admin-controls" class="card panel" hidden>
+      <section id="admin-controls" class="card panel" data-tab-panel data-tab="controls" hidden>
         <h2>Controls</h2>
         <p>Controls placeholder.</p>
       </section>
 
-      <section id="admin-log" class="card panel" hidden>
+      <section id="admin-log" class="card panel" data-tab-panel data-tab="log" hidden>
         <h2>Log</h2>
         <p>Admin log placeholder.</p>
       </section>
     </main>
+    <script src="/socket.io/socket.io.js"></script>
+    <script type="module" src="/js/admin.js"></script>
   </body>
 </html>

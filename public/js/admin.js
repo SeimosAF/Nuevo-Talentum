@@ -1,7 +1,43 @@
-import { getStoredToken, requireRole, setStoredToken } from './socket-client.js';
+import { getStoredToken, setStoredToken } from './socket-client.js';
 
-function getAdminPlayer(root = globalThis) {
-  return root?.__NUEVO_TALENTUM_PLAYER__ ?? null;
+const TAB_NAMES = ['players', 'controls', 'log'];
+
+function normalizeTab(value) {
+  if (typeof value !== 'string') return null;
+
+  const tab = value.trim().toLowerCase();
+  return TAB_NAMES.includes(tab) ? tab : null;
+}
+
+function nextTabState(current, requested) {
+  const activeTab = normalizeTab(requested) ?? normalizeTab(current) ?? 'players';
+
+  return {
+    players: activeTab === 'players',
+    controls: activeTab === 'controls',
+    log: activeTab === 'log',
+  };
+}
+
+function activeTabFromState(state) {
+  if (state.players) return 'players';
+  if (state.controls) return 'controls';
+  return 'log';
+}
+
+function applyAdminTabState(root, state) {
+  const activeTab = activeTabFromState(state);
+  const tabButtons = root?.querySelectorAll?.('[data-tab]');
+  const tabPanels = root?.querySelectorAll?.('[data-tab-panel]');
+
+  tabButtons?.forEach(button => {
+    const isActive = button.dataset?.tab === activeTab;
+    button.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+  });
+
+  tabPanels?.forEach(panel => {
+    panel.hidden = panel.dataset?.tab !== activeTab;
+  });
 }
 
 export function bootAdminController(root = globalThis.document) {
@@ -10,12 +46,20 @@ export function bootAdminController(root = globalThis.document) {
   const mount = root.querySelector('[data-admin-app]');
   if (!mount) return null;
 
-  const player = getAdminPlayer(globalThis);
-  if (player && !requireRole('admin', player)) {
-    return null;
-  }
-
   mount.dataset.controllerReady = 'true';
+
+  const state = nextTabState('players', mount.dataset?.activeTab);
+  applyAdminTabState(mount, state);
+
+  mount.querySelectorAll?.('[data-tab]')?.forEach(button => {
+    button.addEventListener?.('click', () => {
+      const nextState = nextTabState(activeTabFromState(state), button.dataset?.tab);
+      state.players = nextState.players;
+      state.controls = nextState.controls;
+      state.log = nextState.log;
+      applyAdminTabState(mount, state);
+    });
+  });
 
   const tokenInput = mount.querySelector?.('[data-token-input]');
   if (tokenInput) {
@@ -31,6 +75,7 @@ export function bootAdminController(root = globalThis.document) {
 
   return {
     mount,
+    state,
     token: getStoredToken(),
   };
 }

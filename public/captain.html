@@ -8,7 +8,7 @@
     <link rel="stylesheet" href="/css/captain.css">
   </head>
   <body>
-    <main class="app-shell app-shell--captain">
+    <main class="app-shell app-shell--captain" data-captain-app data-active-tab="feed">
       <header class="page-header card">
         <p class="eyebrow">Captain</p>
         <h1>Squad control</h1>
@@ -16,25 +16,27 @@
       </header>
 
       <nav class="tabs card" aria-label="Captain sections">
-        <button id="captain-feed-tab" class="tab" type="button">Feed</button>
-        <button id="captain-attack-tab" class="tab" type="button">Attack</button>
-        <button id="captain-status-tab" class="tab" type="button">Status</button>
+       <button id="captain-feed-tab" class="tab" type="button" data-tab="feed" aria-pressed="true">Feed</button>
+       <button id="captain-attack-tab" class="tab" type="button" data-tab="attack" aria-pressed="false">Attack</button>
+       <button id="captain-status-tab" class="tab" type="button" data-tab="status" aria-pressed="false">Status</button>
       </nav>
 
-      <section id="captain-feed" class="card panel">
+      <section id="captain-feed" class="card panel" data-tab-panel data-tab="feed">
         <h2>Feed</h2>
         <p>Feed placeholder.</p>
       </section>
 
-      <section id="captain-attack" class="card panel" hidden>
+      <section id="captain-attack" class="card panel" data-tab-panel data-tab="attack" hidden>
         <h2>Attack</h2>
         <p>Attack placeholder.</p>
       </section>
 
-      <section id="captain-status" class="card panel" hidden>
+      <section id="captain-status" class="card panel" data-tab-panel data-tab="status" hidden>
         <h2>Status</h2>
         <p>Status placeholder.</p>
       </section>
     </main>
+    <script src="/socket.io/socket.io.js"></script>
+    <script type="module" src="/js/captain.js"></script>
   </body>
 </html>

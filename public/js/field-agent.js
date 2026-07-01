@@ -1,7 +1,13 @@
-import { getStoredToken, requireRole, setStoredToken } from './socket-client.js';
+import { createSocketClient, getStoredToken, requireRole, setStoredToken } from './socket-client.js';
 
-function getFieldAgentPlayer(root = globalThis) {
-  return root?.__NUEVO_TALENTUM_PLAYER__ ?? null;
+function redirectTo(path) {
+  const location = globalThis.window?.location ?? globalThis.location ?? null;
+  if (typeof location?.replace === 'function') {
+    location.replace(path);
+    return true;
+  }
+
+  return false;
 }
 
 export function bootFieldAgentController(root = globalThis.document) {
@@ -10,27 +16,38 @@ export function bootFieldAgentController(root = globalThis.document) {
   const mount = root.querySelector('[data-field-agent-app]');
   if (!mount) return null;
 
-  const player = getFieldAgentPlayer(globalThis);
-  if (player && !requireRole('field_agent', player)) {
+  if (!getStoredToken()) {
+    redirectTo('/');
     return null;
   }
 
   mount.dataset.controllerReady = 'true';
 
-  const tokenInput = mount.querySelector?.('[data-token-input]');
-  if (tokenInput) {
-    const storedToken = getStoredToken();
-    if (storedToken && !tokenInput.value) {
-      tokenInput.value = storedToken;
-    }
+  const client = createSocketClient({
+    role: 'field_agent',
+    onStateSync: payload => {
+      const player = payload?.player ?? null;
+      globalThis.__NUEVO_TALENTUM_PLAYER__ = player;
 
-    tokenInput.addEventListener?.('change', () => {
-      setStoredToken(tokenInput.value);
-    });
-  }
+      if (!player) {
+        setStoredToken(null);
+        redirectTo('/');
+        return;
+      }
+
+      mount.dataset.playerRole = player.role ?? '';
+
+      if (requireRole('captain', player)) {
+        redirectTo('/captain');
+      } else if (!requireRole('field_agent', player)) {
+        redirectTo('/');
+      }
+    },
+  });
 
   return {
     mount,
+    client,
     token: getStoredToken(),
   };
 }
