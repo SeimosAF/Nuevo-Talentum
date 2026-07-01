@@ -130,11 +130,32 @@ export function bootAdminController(root = globalThis.document) {
         // if client exists, attempt to re-authenticate with the updated key
         if (client?.socket?.emit) {
           try {
-            client.socket.emit('admin:authenticate', { key: adminKeyInput.value });
+            client.socket.emit('admin:authenticate', { key: normalized });
           } catch {}
         }
       } catch {}
     });
+
+    const adminSubmit = mount.querySelector?.('[data-admin-key-submit]');
+    if (adminSubmit) {
+      adminSubmit.addEventListener?.('click', () => {
+        try {
+          const normalized = (adminKeyInput?.value || '').trim();
+          if (client?.socket?.emit) {
+            try {
+              client.socket.emit('admin:authenticate', { key: normalized });
+            } catch {}
+          }
+          try {
+            const storage = globalThis.localStorage ?? null;
+            if (storage) {
+              if (normalized) storage.setItem(ADMIN_KEY_STORAGE, normalized);
+              else storage.removeItem(ADMIN_KEY_STORAGE);
+            }
+          } catch {}
+        } catch {}
+      });
+    }
   }
 
   // Create socket client and attempt admin authentication if socket available.
@@ -142,7 +163,7 @@ export function bootAdminController(root = globalThis.document) {
     role: 'admin',
     onConnect: api => {
       // prefer explicit admin key input, then stored admin key, then player token
-      const attemptKey = adminKeyInput?.value || getAdminKey() || playerToken;
+      const attemptKey = (adminKeyInput?.value || '').trim() || getAdminKey() || playerToken;
       if (attemptKey && api?.socket?.emit) {
         try {
           api.socket.emit('admin:authenticate', { key: attemptKey });
