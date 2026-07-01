@@ -93,6 +93,21 @@ async function registerPlayer(socket, nickname, team) {
   return sync.player;
 }
 
+async function registerFieldAgent(socket, nickname, team) {
+  const syncPromise = waitForEvent(socket, 'game:state_sync');
+  const packetPromise = waitForEvent(socket, 'packet:assigned');
+  socket.emit('player:register', { nickname, team });
+
+  const [sync, packet] = await Promise.all([syncPromise, packetPromise]);
+  return { player: sync.player, packet };
+}
+
+async function authenticateAdmin(socket) {
+  const authPromise = waitForEvent(socket, 'admin:authenticated');
+  socket.emit('admin:authenticate');
+  await authPromise;
+}
+
 async function assignCaptain(adminSocket, playerSocket, playerId, teamId) {
   const syncPromise = waitForEvent(playerSocket, 'game:state_sync');
   adminSocket.emit('admin:assign_captain', { playerId, teamId });
@@ -113,6 +128,7 @@ test('admin controls assign captains and choose a random eligible captain', asyn
     alphaOneSocket = await connectClient(harness.port);
     alphaTwoSocket = await connectClient(harness.port);
     alphaThreeSocket = await connectClient(harness.port);
+    await authenticateAdmin(adminSocket);
 
     const alphaOne = await registerPlayer(alphaOneSocket, 'Alpha One', 'Alpha');
     const alphaTwo = await registerPlayer(alphaTwoSocket, 'Alpha Two', 'Alpha');
@@ -155,6 +171,7 @@ test('admin start requires captains, then pause resume reset and threshold updat
     adminSocket = await connectClient(harness.port);
     alphaSocket = await connectClient(harness.port);
     omegaSocket = await connectClient(harness.port);
+    await authenticateAdmin(adminSocket);
 
     const alpha = await registerPlayer(alphaSocket, 'Alpha One', 'Alpha');
     const omega = await registerPlayer(omegaSocket, 'Omega One', 'Omega');
@@ -225,6 +242,124 @@ test('admin start requires captains, then pause resume reset and threshold updat
   } finally {
     await disconnectClient(alphaSocket);
     await disconnectClient(omegaSocket);
+    await disconnectClient(adminSocket);
+    await harness.close();
+  }
+});
+
+test('unauthorized admin actions are rejected', async () => {
+  const harness = await createAdminHarness();
+  let adminSocket;
+
+  try {
+    harness.state.status = 'active';
+    harness.state.activePackets.set('packet-1', { id: 'packet-1' });
+
+    adminSocket = await connectClient(harness.port);
+
+    const unauthorizedError = waitForEvent(adminSocket, 'admin:error');
+    adminSocket.emit('admin:reset');
+
+    assert.deepEqual(await unauthorizedError, {
+      code: 'UNAUTHORIZED',
+      message: 'Admin authentication required.',
+    });
+    assert.equal(harness.state.status, 'active');
+    assert.equal(harness.state.activePackets.has('packet-1'), true);
+  } finally {
+    await disconnectClient(adminSocket);
+    await harness.close();
+  }
+});
+
+test('malformed admin payloads are rejected', async () => {
+  const harness = await createAdminHarness();
+  let adminSocket;
+  let playerSocket;
+
+  try {
+    adminSocket = await connectClient(harness.port);
+    await authenticateAdmin(adminSocket);
+    playerSocket = await connectClient(harness.port);
+
+    const player = await registerPlayer(playerSocket, 'Alpha One', 'Alpha');
+
+    const assignCaptainError = waitForEvent(adminSocket, 'admin:error');
+    adminSocket.emit('admin:assign_captain', { playerId: player.id });
+    assert.deepEqual(await assignCaptainError, {
+      code: 'INVALID_PAYLOAD',
+      message: 'Admin payload is invalid.',
+    });
+    assert.equal(harness.playersByToken.get(player.token).role, 'field_agent');
+
+    const thresholdError = waitForEvent(adminSocket, 'admin:error');
+    adminSocket.emit('admin:set_solve_threshold', { level: 'bad', value: -1 });
+    assert.deepEqual(await thresholdError, {
+      code: 'INVALID_PAYLOAD',
+      message: 'Admin payload is invalid.',
+    });
+    assert.equal(harness.state.thresholds[1], 2);
+  } finally {
+    await disconnectClient(playerSocket);
+    await disconnectClient(adminSocket);
+    await harness.close();
+  }
+});
+
+test('active captain reassignment keeps packets consistent', async () => {
+  const harness = await createAdminHarness();
+  let adminSocket;
+  let alphaOneSocket;
+  let alphaTwoSocket;
+
+  try {
+    harness.state.status = 'active';
+
+    adminSocket = await connectClient(harness.port);
+    await authenticateAdmin(adminSocket);
+    alphaOneSocket = await connectClient(harness.port);
+    alphaTwoSocket = await connectClient(harness.port);
+
+    const { player: alphaOne, packet: alphaOnePacket } = await registerFieldAgent(
+      alphaOneSocket,
+      'Alpha One',
+      'Alpha',
+    );
+    const { player: alphaTwo, packet: alphaTwoPacket } = await registerFieldAgent(
+      alphaTwoSocket,
+      'Alpha Two',
+      'Alpha',
+    );
+
+    const alphaOneCaptainSync = waitForEvent(alphaOneSocket, 'game:state_sync');
+    adminSocket.emit('admin:assign_captain', { playerId: alphaOne.id, teamId: 'Alpha' });
+    assert.equal((await alphaOneCaptainSync).player.role, 'captain');
+    assert.equal(harness.playersByToken.get(alphaOne.token).role, 'captain');
+    assert.equal(harness.state.activePackets.has(alphaOnePacket.id), false);
+
+    const alphaOneDemotedPacket = waitForEvent(alphaOneSocket, 'packet:assigned');
+    const alphaOneDemotedSync = waitForEvent(alphaOneSocket, 'game:state_sync');
+    const alphaTwoPromotedSync = waitForEvent(alphaTwoSocket, 'game:state_sync');
+    adminSocket.emit('admin:assign_captain', { playerId: alphaTwo.id, teamId: 'Alpha' });
+
+    const [alphaOneSync, alphaTwoSync, newPacket] = await Promise.all([
+      alphaOneDemotedSync,
+      alphaTwoPromotedSync,
+      alphaOneDemotedPacket,
+    ]);
+
+    assert.equal(alphaOneSync.player.role, 'field_agent');
+    assert.equal(alphaTwoSync.player.role, 'captain');
+    assert.equal(harness.playersByToken.get(alphaOne.token).role, 'field_agent');
+    assert.equal(harness.playersByToken.get(alphaTwo.token).role, 'captain');
+    assert.equal(harness.state.activePackets.has(alphaOnePacket.id), false);
+    assert.equal(harness.state.activePackets.has(alphaTwoPacket.id), false);
+    assert.equal(harness.state.activePackets.has(newPacket.id), true);
+    assert.equal(newPacket.playerId, alphaOne.id);
+    assert.equal(newPacket.team, 'Alpha');
+  } finally {
+    await disconnectClient(alphaOneSocket);
+    await disconnectClient(alphaTwoSocket);
     await disconnectClient(adminSocket);
     await harness.close();
   }

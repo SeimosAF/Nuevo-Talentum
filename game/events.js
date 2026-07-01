@@ -60,6 +60,82 @@ function emitAdminError(socket, code, message) {
   socket.emit('admin:error', { code, message });
 }
 
+function emitInvalidAdminPayload(socket) {
+  emitAdminError(socket, 'INVALID_PAYLOAD', 'Admin payload is invalid.');
+}
+
+function isPlainObject(value) {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+function requireAdminAuthorization(socket) {
+  if (socket.data.adminAuthorized) {
+    return true;
+  }
+
+  emitAdminError(socket, 'UNAUTHORIZED', 'Admin authentication required.');
+  return false;
+}
+
+function validateEmptyAdminPayload(socket, payload) {
+  if (payload === undefined) {
+    return true;
+  }
+
+  if (isPlainObject(payload) && Object.keys(payload).length === 0) {
+    return true;
+  }
+
+  emitInvalidAdminPayload(socket);
+  return false;
+}
+
+function validateAssignCaptainPayload(socket, payload) {
+  if (!isPlainObject(payload)) {
+    emitInvalidAdminPayload(socket);
+    return false;
+  }
+
+  const { playerId, teamId } = payload;
+  if (typeof playerId !== 'string' || playerId.trim() === '' || typeof teamId !== 'string' || teamId.trim() === '') {
+    emitInvalidAdminPayload(socket);
+    return false;
+  }
+
+  return true;
+}
+
+function validateRandomCaptainPayload(socket, payload) {
+  if (!isPlainObject(payload) || typeof payload.teamId !== 'string' || payload.teamId.trim() === '') {
+    emitInvalidAdminPayload(socket);
+    return false;
+  }
+
+  return true;
+}
+
+function validateSolveThresholdPayload(socket, state, payload) {
+  if (!isPlainObject(payload)) {
+    emitInvalidAdminPayload(socket);
+    return false;
+  }
+
+  const level = Number(payload.level);
+  const value = Number(payload.value);
+
+  if (
+    !Number.isInteger(level) ||
+    !Object.prototype.hasOwnProperty.call(state.thresholds ?? {}, level) ||
+    !Number.isInteger(value) ||
+    value <= 0
+  ) {
+    emitInvalidAdminPayload(socket);
+    return false;
+  }
+
+  return true;
+}
+
 function getPlayerById(playersByToken, playerId) {
   for (const player of playersByToken.values()) {
     if (player.id === playerId) {
@@ -87,24 +163,53 @@ function syncConnectedPlayer(socket, state, player) {
   syncPlayer(socket, state, normalizePlayer(player));
 }
 
-function demoteCaptainsInTeam(state, playersByToken, activeSocketsByToken, teamId, exceptPlayerId) {
+function revokeActivePacketForPlayer(state, playerId) {
+  for (const packet of state.activePackets?.values() ?? []) {
+    if (packet.playerId === playerId && packet.status === 'active') {
+      packet.status = 'revoked';
+      packet.revoked_at = new Date().toISOString();
+      removeActivePacket(state, packet.id);
+      return packet;
+    }
+  }
+
+  return null;
+}
+
+function updatePlayerRole(state, playersByToken, activeSocketsByToken, player, role, packetFactory) {
+  player.role = role;
+
+  const connectedSocket = getConnectedPlayerSocket(activeSocketsByToken, player);
+  if (role === 'captain') {
+    revokeActivePacketForPlayer(state, player.id);
+    syncConnectedPlayer(connectedSocket, state, player);
+    return player;
+  }
+
+  syncConnectedPlayer(connectedSocket, state, player);
+  if (state.status === 'active') {
+    assignPacketToPlayer(connectedSocket, state, player, packetFactory);
+  }
+
+  return player;
+}
+
+function demoteCaptainsInTeam(state, playersByToken, activeSocketsByToken, teamId, exceptPlayerId, packetFactory) {
   for (const player of getPlayersForTeam(playersByToken, teamId)) {
     if (player.id === exceptPlayerId || player.role !== 'captain') {
       continue;
     }
 
-    player.role = 'field_agent';
-    syncConnectedPlayer(getConnectedPlayerSocket(activeSocketsByToken, player), state, player);
+    updatePlayerRole(state, playersByToken, activeSocketsByToken, player, 'field_agent', packetFactory);
   }
 }
 
-function promoteCaptain(state, playersByToken, activeSocketsByToken, player) {
-  player.role = 'captain';
-  syncConnectedPlayer(getConnectedPlayerSocket(activeSocketsByToken, player), state, player);
+function promoteCaptain(state, playersByToken, activeSocketsByToken, player, packetFactory) {
+  updatePlayerRole(state, playersByToken, activeSocketsByToken, player, 'captain', packetFactory);
   return player;
 }
 
-function assignCaptainToPlayer(state, playersByToken, activeSocketsByToken, teamId, playerId) {
+function assignCaptainToPlayer(state, playersByToken, activeSocketsByToken, teamId, playerId, packetFactory) {
   const team = state.teams?.[teamId];
   if (!team) {
     return { error: { code: 'team_not_found', message: `Unknown team: ${teamId}` } };
@@ -124,8 +229,8 @@ function assignCaptainToPlayer(state, playersByToken, activeSocketsByToken, team
     };
   }
 
-  demoteCaptainsInTeam(state, playersByToken, activeSocketsByToken, teamId, player.id);
-  promoteCaptain(state, playersByToken, activeSocketsByToken, player);
+  demoteCaptainsInTeam(state, playersByToken, activeSocketsByToken, teamId, player.id, packetFactory);
+  promoteCaptain(state, playersByToken, activeSocketsByToken, player, packetFactory);
 
   return { player };
 }
@@ -238,6 +343,15 @@ export function registerGameEvents(
       }
     });
 
+    socket.on('admin:authenticate', payload => {
+      if (!validateEmptyAdminPayload(socket, payload)) {
+        return;
+      }
+
+      socket.data.adminAuthorized = true;
+      socket.emit('admin:authenticated', { authorized: true });
+    });
+
     socket.on('packet:submit', payload => {
       const token = socket.data.playerToken;
       const player = token ? playersByToken.get(token) : null;
@@ -318,12 +432,17 @@ export function registerGameEvents(
     });
 
     socket.on('admin:assign_captain', payload => {
+      if (!requireAdminAuthorization(socket) || !validateAssignCaptainPayload(socket, payload)) {
+        return;
+      }
+
       const result = assignCaptainToPlayer(
         state,
         playersByToken,
         activeSocketsByToken,
         payload?.teamId,
         payload?.playerId,
+        packetFactory,
       );
 
       if (result.error) {
@@ -332,6 +451,10 @@ export function registerGameEvents(
     });
 
     socket.on('admin:random_captain', payload => {
+      if (!requireAdminAuthorization(socket) || !validateRandomCaptainPayload(socket, payload)) {
+        return;
+      }
+
       const teamId = payload?.teamId;
       if (!state.teams?.[teamId]) {
         emitAdminError(socket, 'team_not_found', `Unknown team: ${teamId}`);
@@ -348,13 +471,17 @@ export function registerGameEvents(
       }
 
       const chosenPlayer = eligiblePlayers[Math.floor(Math.random() * eligiblePlayers.length)];
-      assignCaptainToPlayer(state, playersByToken, activeSocketsByToken, teamId, chosenPlayer.id);
+      assignCaptainToPlayer(state, playersByToken, activeSocketsByToken, teamId, chosenPlayer.id, packetFactory);
     });
 
-    socket.on('admin:start', () => {
+    socket.on('admin:start', payload => {
+      if (!requireAdminAuthorization(socket) || !validateEmptyAdminPayload(socket, payload)) {
+       return;
+      }
+
       if (state.status !== 'lobby') {
-        emitAdminError(socket, 'not_in_lobby', 'Game can only be started from the lobby.');
-        return;
+       emitAdminError(socket, 'not_in_lobby', 'Game can only be started from the lobby.');
+       return;
       }
 
       for (const teamId of Object.keys(state.teams ?? {})) {
@@ -378,7 +505,11 @@ export function registerGameEvents(
       io.emit('game:started', {});
     });
 
-    socket.on('admin:pause', () => {
+    socket.on('admin:pause', payload => {
+      if (!requireAdminAuthorization(socket) || !validateEmptyAdminPayload(socket, payload)) {
+        return;
+      }
+
       if (state.status !== 'active') {
         emitAdminError(socket, 'not_active', 'Game must be active before it can be paused.');
         return;
@@ -388,7 +519,11 @@ export function registerGameEvents(
       io.emit('game:paused', {});
     });
 
-    socket.on('admin:resume', () => {
+    socket.on('admin:resume', payload => {
+      if (!requireAdminAuthorization(socket) || !validateEmptyAdminPayload(socket, payload)) {
+        return;
+      }
+
       if (state.status !== 'paused') {
         emitAdminError(socket, 'not_paused', 'Game must be paused before it can be resumed.');
         return;
@@ -398,7 +533,11 @@ export function registerGameEvents(
       io.emit('game:resumed', {});
     });
 
-    socket.on('admin:reset', () => {
+    socket.on('admin:reset', payload => {
+      if (!requireAdminAuthorization(socket) || !validateEmptyAdminPayload(socket, payload)) {
+        return;
+      }
+
       resetGameState(state);
 
       for (const player of playersByToken.values()) {
@@ -410,6 +549,10 @@ export function registerGameEvents(
     });
 
     socket.on('admin:set_solve_threshold', payload => {
+      if (!requireAdminAuthorization(socket) || !validateSolveThresholdPayload(socket, state, payload)) {
+        return;
+      }
+
       if (state.status !== 'lobby') {
         emitAdminError(socket, 'not_in_lobby', 'Solve thresholds can only be changed in the lobby.');
         return;
@@ -417,16 +560,6 @@ export function registerGameEvents(
 
       const level = Number(payload?.level);
       const value = Number(payload?.value);
-
-      if (
-        !Number.isInteger(level) ||
-        !Object.prototype.hasOwnProperty.call(state.thresholds ?? {}, level) ||
-        !Number.isInteger(value) ||
-        value <= 0
-      ) {
-        emitAdminError(socket, 'invalid_threshold', 'Solve threshold values must be positive integers.');
-        return;
-      }
 
       setSolveThreshold(state, level, value);
     });
