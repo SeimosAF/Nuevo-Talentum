@@ -21,7 +21,15 @@ A LAN-only, mobile-first educational cybersecurity game where players on mobile 
    npm start
    ```
    - The server runs on `http://localhost:3000` by default
-   - Admin page available at `http://localhost:3000/admin` (requires authentication)
+   - Admin page available at `http://localhost:3000/admin` (no authentication required)
+
+### Quick Diagnostics
+
+After starting, verify the server is running:
+```bash
+curl http://localhost:3000/health
+# Expected: {"status":"ok"}
+```
 
 3. **Run tests:**
    ```bash
@@ -36,6 +44,7 @@ A LAN-only, mobile-first educational cybersecurity game where players on mobile 
 ### Environment Variables
 
 - `PORT` — Server port (default: 3000)
+- `HOST` — Server bind address (default: `127.0.0.1`; set to `0.0.0.0` to bind to all interfaces for LAN access)
 - `ADMIN_KEY` — Admin authentication key for `/api/runtime` (default: `dev-admin`)
 
 ## LAN Setup + Static IP
@@ -177,10 +186,11 @@ Players' phones connect to the host machine via QR code containing the LAN IP ad
 3. Manually share new join URL with players
 4. Players can rejoin using the new URL with their stored token
 
-### Admin Authentication (Optional)
-- Admin page is accessible locally without password by default
-- For networked security, set `ADMIN_KEY` environment variable
-- Admin API (`/api/runtime`) requires `x-admin-key` header matching `ADMIN_KEY`
+### Admin Authentication
+- The admin page at `/admin` is served **without authentication** (no password required to view the page)
+- The `/api/runtime` API endpoint requires the `x-admin-key` header, which the web UI populates from the "Admin key" input field
+- Default key is `dev-admin` (when `ADMIN_KEY` env var is not set)
+- For shared networks, set `ADMIN_KEY` to a strong value for security
 
 ## Raspberry Pi Setup Notes
 
@@ -310,13 +320,14 @@ To run Nuevo Talentum as a systemd service (auto-restart on reboot):
    Type=simple
    User=pi
    WorkingDirectory=/home/pi/nuevo-talentum
-   ExecStart=/usr/bin/node server.js
+   ExecStart=/usr/bin/env node server.js
    Restart=on-failure
    RestartSec=10
 
    [Install]
    WantedBy=multi-user.target
    ```
+   **Note:** Update `WorkingDirectory` to your actual deployment path. If Node.js is installed via nvm or in a non-standard location, the `/usr/bin/env node` shebang will find it correctly.
 
 3. **Enable and start:**
    ```bash
