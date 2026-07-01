@@ -256,7 +256,9 @@ function assignPacketToPlayer(socket, state, player, packetFactory) {
 
   const existingPacket = getActivePacketForPlayer(state, player.id);
   if (existingPacket) {
-    socket.emit('packet:assigned', existingPacket);
+    if (socket && typeof socket.emit === 'function') {
+      socket.emit('packet:assigned', existingPacket);
+    }
     return existingPacket;
   }
 
@@ -271,7 +273,9 @@ function assignPacketToPlayer(socket, state, player, packetFactory) {
   }
 
   registerActivePacket(state, packet);
-  socket.emit('packet:assigned', packet);
+  if (socket && typeof socket.emit === 'function') {
+    socket.emit('packet:assigned', packet);
+  }
   return packet;
 }
 
@@ -476,12 +480,12 @@ export function registerGameEvents(
 
     socket.on('admin:start', payload => {
       if (!requireAdminAuthorization(socket) || !validateEmptyAdminPayload(socket, payload)) {
-       return;
+        return;
       }
 
       if (state.status !== 'lobby') {
-       emitAdminError(socket, 'not_in_lobby', 'Game can only be started from the lobby.');
-       return;
+        emitAdminError(socket, 'not_in_lobby', 'Game can only be started from the lobby.');
+        return;
       }
 
       for (const teamId of Object.keys(state.teams ?? {})) {
@@ -503,6 +507,17 @@ export function registerGameEvents(
       state.status = 'active';
       state.ended = false;
       io.emit('game:started', {});
+
+      // Immediately assign packets to all connected non-captain field agents so the
+      // active game starts pumping packets without waiting for player actions.
+      for (const player of playersByToken.values()) {
+        if (!player || player.role === 'captain') {
+          continue;
+        }
+
+        const connectedSocket = getConnectedPlayerSocket(activeSocketsByToken, player);
+        assignPacketToPlayer(connectedSocket, state, player, packetFactory);
+      }
     });
 
     socket.on('admin:pause', payload => {

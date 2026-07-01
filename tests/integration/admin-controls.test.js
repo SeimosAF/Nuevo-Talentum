@@ -364,3 +364,80 @@ test('active captain reassignment keeps packets consistent', async () => {
     await harness.close();
   }
 });
+
+test('reassign captain when previous captain offline does not crash', async () => {
+const harness = await createAdminHarness();
+let adminSocket;
+
+try {
+  adminSocket = await connectClient(harness.port);
+  await authenticateAdmin(adminSocket);
+
+  // Register one player and make them captain, then disconnect them (simulate offline)
+  const alphaOneSocket = await connectClient(harness.port);
+  const alphaOne = await registerPlayer(alphaOneSocket, 'Alpha One', 'Alpha');
+  await assignCaptain(adminSocket, alphaOneSocket, alphaOne.id, 'Alpha');
+
+  // disconnect the captain (simulate offline)
+  await disconnectClient(alphaOneSocket);
+
+  // Register a new player to promote
+  const alphaTwoSocket = await connectClient(harness.port);
+  const alphaTwo = await registerPlayer(alphaTwoSocket, 'Alpha Two', 'Alpha');
+
+  // Reassign captain to alphaTwo while previous captain is offline
+  const promotedSync = waitForEvent(alphaTwoSocket, 'game:state_sync');
+  adminSocket.emit('admin:assign_captain', { playerId: alphaTwo.id, teamId: 'Alpha' });
+  const promoted = await promotedSync;
+
+  // ensure no crash (test would have thrown) and roles updated
+  assert.equal(harness.playersByToken.get(alphaOne.token).role, 'field_agent');
+  assert.equal(harness.playersByToken.get(alphaTwo.token).role, 'captain');
+} finally {
+  await disconnectClient(adminSocket);
+  await harness.close();
+}
+});
+
+test('admin:start assigns packets to eligible field agents', async () => {
+  const harness = await createAdminHarness();
+  let adminSocket;
+  let alphaOneSocket;
+  let alphaTwoSocket;
+  let omegaOneSocket;
+  let omegaTwoSocket;
+
+  try {
+    adminSocket = await connectClient(harness.port);
+    alphaOneSocket = await connectClient(harness.port);
+    alphaTwoSocket = await connectClient(harness.port);
+    omegaOneSocket = await connectClient(harness.port);
+    omegaTwoSocket = await connectClient(harness.port);
+    await authenticateAdmin(adminSocket);
+
+    const alphaOne = await registerPlayer(alphaOneSocket, 'Alpha One', 'Alpha');
+    const alphaTwo = await registerPlayer(alphaTwoSocket, 'Alpha Two', 'Alpha');
+    const omegaOne = await registerPlayer(omegaOneSocket, 'Omega One', 'Omega');
+    const omegaTwo = await registerPlayer(omegaTwoSocket, 'Omega Two', 'Omega');
+
+    // Assign captains so game start is allowed
+    await assignCaptain(adminSocket, alphaOneSocket, alphaOne.id, 'Alpha');
+    await assignCaptain(adminSocket, omegaOneSocket, omegaOne.id, 'Omega');
+
+    // Expect at least one non-captain in each team to receive a packet when the admin starts the game
+    const alphaPacket = waitForEvent(alphaTwoSocket, 'packet:assigned');
+    const omegaPacket = waitForEvent(omegaTwoSocket, 'packet:assigned');
+    adminSocket.emit('admin:start');
+
+    const [aPacket, oPacket] = await Promise.all([alphaPacket, omegaPacket]);
+    assert.ok(aPacket && aPacket.playerId);
+    assert.ok(oPacket && oPacket.playerId);
+  } finally {
+    await disconnectClient(alphaOneSocket);
+    await disconnectClient(alphaTwoSocket);
+    await disconnectClient(omegaOneSocket);
+    await disconnectClient(omegaTwoSocket);
+    await disconnectClient(adminSocket);
+    await harness.close();
+  }
+});
