@@ -61,26 +61,69 @@ function redirectTo(path) {
   return false;
 }
 
+function resolvePanels(mount) {
+  const panels = mount?.querySelectorAll?.('[data-tab-panel]') ?? [];
+  return {
+    players: panels[0] ?? mount.querySelector?.('#admin-players') ?? mount,
+    controls: panels[1] ?? mount.querySelector?.('#admin-controls') ?? mount,
+    log: panels[2] ?? mount.querySelector?.('#admin-log') ?? mount,
+  };
+}
+
+function renderPlayersPanel(panel, snapshot) {
+  if (!panel) return;
+
+  const players = snapshot.players?.length
+    ? snapshot.players.map(player => (
+      `${player.team} | ${player.nickname} | ${player.role} | ${player.connected ? 'online' : 'offline'}`
+    ))
+    : ['No players connected.'];
+
+  panel.textContent = [
+    'Players',
+    ...players,
+  ].join('\n');
+}
+
+function renderControlsPanel(panel, snapshot) {
+  if (!panel) return;
+
+  const thresholds = snapshot.state?.thresholds ?? {};
+  panel.textContent = [
+    'Controls',
+    `Status: ${snapshot.state?.status ?? 'pending'}`,
+    `Level 1: ${thresholds[1] ?? '-'}`,
+    `Level 2: ${thresholds[2] ?? '-'}`,
+    `Level 3: ${thresholds[3] ?? '-'}`,
+  ].join('\n');
+}
+
+function renderLogPanel(panel, snapshot) {
+  if (!panel) return;
+
+  const logLines = snapshot.log?.length
+    ? snapshot.log.map(entry => `${entry.timestamp} ${entry.level} ${entry.event}`)
+    : ['No log entries yet.'];
+
+  panel.textContent = [
+    'Log',
+    `Join URL: ${snapshot.runtime?.joinUrl ?? 'pending'}`,
+    ...logLines,
+  ].join('\n');
+}
+
 export function bootAdminController(root = globalThis.document) {
   if (!root?.querySelector) return null;
 
   const mount = root.querySelector('[data-admin-app]');
   if (!mount) return null;
 
-  // Guard: require a stored player token. Do not rely on a global player role here —
-  // admin auth is handled via socket events (admin:authenticate -> admin:authenticated/admin:error).
   const playerToken = getStoredToken();
-
-  if (!playerToken) {
-    redirectTo('/');
-    return null;
-  }
 
   mount.dataset.controllerReady = 'true';
   mount.dataset.adminAuthorized = 'false';
   applyAdminStatus(mount, 'pending');
 
-  // reflect role on mount when available (tests and parity with other controllers)
   const player = globalThis.__NUEVO_TALENTUM_PLAYER__ ?? null;
   if (player) {
     mount.dataset.playerRole = player.role ?? '';
@@ -89,7 +132,25 @@ export function bootAdminController(root = globalThis.document) {
   }
 
   const state = nextTabState('players', mount.dataset?.activeTab);
+  const panels = resolvePanels(mount);
+  const snapshot = {
+    players: [],
+    log: [],
+    runtime: null,
+    state: {
+      status: 'pending',
+      thresholds: {},
+    },
+  };
+
+  function syncPanels() {
+    renderPlayersPanel(panels.players, snapshot);
+    renderControlsPanel(panels.controls, snapshot);
+    renderLogPanel(panels.log, snapshot);
+  }
+
   applyAdminTabState(mount, state);
+  syncPanels();
 
   mount.querySelectorAll?.('[data-tab]')?.forEach(button => {
     button.addEventListener?.('click', () => {
@@ -106,8 +167,8 @@ export function bootAdminController(root = globalThis.document) {
   function getAdminKey() {
     try {
       const storage = globalThis.localStorage ?? null;
-      const k = storage?.getItem(ADMIN_KEY_STORAGE);
-      return k && k.trim() ? k : null;
+      const key = storage?.getItem(ADMIN_KEY_STORAGE);
+      return key && key.trim() ? key : null;
     } catch {
       return null;
     }
@@ -127,11 +188,8 @@ export function bootAdminController(root = globalThis.document) {
           if (normalized) storage.setItem(ADMIN_KEY_STORAGE, normalized);
           else storage.removeItem(ADMIN_KEY_STORAGE);
         }
-        // if client exists, attempt to re-authenticate with the updated key
         if (client?.socket?.emit) {
-          try {
-            client.socket.emit('admin:authenticate', { key: normalized });
-          } catch {}
+          client.socket.emit('admin:authenticate', { key: normalized });
         }
       } catch {}
     });
@@ -142,32 +200,24 @@ export function bootAdminController(root = globalThis.document) {
         try {
           const normalized = (adminKeyInput?.value || '').trim();
           if (client?.socket?.emit) {
-            try {
-              client.socket.emit('admin:authenticate', { key: normalized });
-            } catch {}
+            client.socket.emit('admin:authenticate', { key: normalized });
           }
-          try {
-            const storage = globalThis.localStorage ?? null;
-            if (storage) {
-              if (normalized) storage.setItem(ADMIN_KEY_STORAGE, normalized);
-              else storage.removeItem(ADMIN_KEY_STORAGE);
-            }
-          } catch {}
+          const storage = globalThis.localStorage ?? null;
+          if (storage) {
+            if (normalized) storage.setItem(ADMIN_KEY_STORAGE, normalized);
+            else storage.removeItem(ADMIN_KEY_STORAGE);
+          }
         } catch {}
       });
     }
   }
 
-  // Create socket client and attempt admin authentication if socket available.
   const client = createSocketClient({
     role: 'admin',
     onConnect: api => {
-      // prefer explicit admin key input, then stored admin key, then player token
       const attemptKey = (adminKeyInput?.value || '').trim() || getAdminKey() || playerToken;
       if (attemptKey && api?.socket?.emit) {
-        try {
-          api.socket.emit('admin:authenticate', { key: attemptKey });
-        } catch {}
+        api.socket.emit('admin:authenticate', { key: attemptKey });
       }
     },
     onDisconnect: () => {
@@ -181,7 +231,12 @@ export function bootAdminController(root = globalThis.document) {
     onStateSync: payload => {
       const gameStatus = payload?.state?.status;
       if (typeof gameStatus === 'string' && gameStatus.trim()) {
+        snapshot.state = {
+          ...snapshot.state,
+          status: gameStatus,
+        };
         applyAdminStatus(mount, gameStatus);
+        syncPanels();
       }
     },
   });
@@ -201,6 +256,15 @@ export function bootAdminController(root = globalThis.document) {
       mount.dataset.adminAuthorized = 'false';
       applyAdminStatus(mount, 'unauthorized');
     });
+
+    client.socket.on('admin:state_update', payload => {
+      snapshot.players = payload?.players ?? [];
+      snapshot.log = payload?.log ?? [];
+      snapshot.runtime = payload?.runtime ?? snapshot.runtime;
+      snapshot.state = payload?.state ?? snapshot.state;
+      applyAdminStatus(mount, snapshot.state?.status ?? mount.dataset.adminStatus);
+      syncPanels();
+    });
   }
 
   return {
@@ -210,7 +274,6 @@ export function bootAdminController(root = globalThis.document) {
     client,
   };
 }
-
 
 if (typeof document !== 'undefined') {
   if (document.readyState === 'loading') {
