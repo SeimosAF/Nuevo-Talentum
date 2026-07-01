@@ -1,17 +1,37 @@
 import express from 'express';
 import http from 'node:http';
+import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { Server as SocketIOServer } from 'socket.io';
+import { fileURLToPath } from 'node:url';
 
 import { createGameState } from './game/state.js';
 import { registerGameEvents } from './game/events.js';
 
 export async function createServer({ port = 3000, host = '127.0.0.1', inMemoryDb = false } = {}) {
   const app = express();
+  const __filename = fileURLToPath(import.meta.url);
+  const __dirname = dirname(__filename);
+  const publicDir = join(__dirname, 'public');
+
+  app.use(express.static(publicDir));
 
   app.get('/health', (req, res) => {
     res.json({ status: 'ok' });
   });
+
+  const shellRoutes = new Map([
+    ['/', 'index.html'],
+    ['/field-agent', 'field-agent.html'],
+    ['/captain', 'captain.html'],
+    ['/admin', 'admin.html']
+  ]);
+
+  for (const [route, file] of shellRoutes) {
+    app.get(route, (req, res) => {
+      res.sendFile(join(publicDir, file));
+    });
+  }
 
   const server = http.createServer(app);
   const io = new SocketIOServer(server);

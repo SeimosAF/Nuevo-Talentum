@@ -1,0 +1,7 @@
+.app-shell--admin {
+  max-width: 40rem;
+}
+
+.app-shell--admin .tab[aria-selected='true'] {
+  background: #f6c177;
+}

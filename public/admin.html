@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title>Admin | Nuevo Talentum</title>
+    <link rel="stylesheet" href="/css/base.css">
+    <link rel="stylesheet" href="/css/admin.css">
+  </head>
+  <body>
+    <main class="app-shell app-shell--admin">
+      <header class="page-header card">
+        <p class="eyebrow">Admin</p>
+        <h1>Operations panel</h1>
+        <p>Tabbed shell for players, controls, and logs.</p>
+      </header>
+
+      <nav class="tabs card" aria-label="Admin sections" role="tablist">
+        <button id="admin-players-tab" class="tab" type="button" aria-selected="true" aria-controls="admin-players">Players</button>
+        <button id="admin-controls-tab" class="tab" type="button" aria-selected="false" aria-controls="admin-controls">Controls</button>
+        <button id="admin-log-tab" class="tab" type="button" aria-selected="false" aria-controls="admin-log">Log</button>
+      </nav>
+
+      <section id="admin-players" class="card panel" aria-labelledby="admin-players-tab">
+        <h2>Players</h2>
+        <p>Players placeholder.</p>
+      </section>
+
+      <section id="admin-controls" class="card panel" hidden>
+        <h2>Controls</h2>
+        <p>Controls placeholder.</p>
+      </section>
+
+      <section id="admin-log" class="card panel" hidden>
+        <h2>Log</h2>
+        <p>Admin log placeholder.</p>
+      </section>
+    </main>
+  </body>
+</html>

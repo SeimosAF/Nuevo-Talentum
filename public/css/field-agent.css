@@ -1,0 +1,7 @@
+.app-shell--field-agent {
+  max-width: 34rem;
+}
+
+.app-shell--field-agent .card {
+  background: linear-gradient(180deg, rgba(20, 36, 54, 0.98), rgba(14, 22, 39, 0.98));
+}

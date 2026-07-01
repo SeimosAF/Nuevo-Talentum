@@ -1,0 +1,7 @@
+.app-shell--captain {
+  max-width: 40rem;
+}
+
+.app-shell--captain .tab[aria-selected='true'] {
+  background: #6ee7ff;
+}
