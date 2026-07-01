@@ -29,12 +29,27 @@
 
       <section id="admin-players" class="card panel" data-tab-panel data-tab="players">
         <h2>Players</h2>
-        <p>Players placeholder.</p>
+        <div data-players-list>No players connected.</div>
+        <hr>
+        <h3>Random Captain</h3>
+        <button type="button" data-admin-action="random_captain" data-team="Alpha">Random Captain — Alpha</button>
+        <button type="button" data-admin-action="random_captain" data-team="Omega">Random Captain — Omega</button>
       </section>
 
       <section id="admin-controls" class="card panel" data-tab-panel data-tab="controls" hidden>
         <h2>Controls</h2>
-        <p>Controls placeholder.</p>
+        <p data-admin-game-status>Status: pending</p>
+        <div class="stack">
+          <button type="button" data-admin-action="start">Start Game</button>
+          <button type="button" data-admin-action="pause">Pause Game</button>
+          <button type="button" data-admin-action="resume">Resume Game</button>
+          <button type="button" data-admin-action="reset">Reset Game</button>
+        </div>
+        <hr>
+        <h3>Solve Thresholds (lobby only)</h3>
+        <label>Level 1: <input type="number" min="1" data-threshold-level="1" value="15"></label>
+        <label>Level 2: <input type="number" min="1" data-threshold-level="2" value="20"></label>
+        <label>Level 3: <input type="number" min="1" data-threshold-level="3" value="25"></label>
       </section>
 
       <section id="admin-log" class="card panel" data-tab-panel data-tab="log" hidden>

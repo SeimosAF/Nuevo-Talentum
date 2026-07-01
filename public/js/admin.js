@@ -73,16 +73,35 @@ function resolvePanels(mount) {
 function renderPlayersPanel(panel, snapshot) {
   if (!panel) return;
 
-  const players = snapshot.players?.length
-    ? snapshot.players.map(player => (
-      `${player.team} | ${player.nickname} | ${player.role} | ${player.connected ? 'online' : 'offline'}`
-    ))
-    : ['No players connected.'];
+  const playersList = panel.querySelector?.('[data-players-list]');
+  if (!playersList) {
+    // Fallback for tests - use textContent rendering
+    const players = snapshot.players?.length
+      ? snapshot.players.map(player => (
+        `${player.team} | ${player.nickname} | ${player.role} | ${player.connected ? 'online' : 'offline'}`
+      ))
+      : ['No players connected.'];
 
-  panel.textContent = [
-    'Players',
-    ...players,
-  ].join('\n');
+    panel.textContent = [
+      'Players',
+      ...players,
+    ].join('\n');
+    return;
+  }
+
+  if (!snapshot.players?.length) {
+    playersList.innerHTML = '<p>No players connected.</p>';
+    return;
+  }
+
+  const playersHTML = snapshot.players.map(player => {
+    const assignBtn = player.role !== 'captain'
+      ? `<button type="button" data-assign-captain data-player-id="${player.id}" data-team-id="${player.team}">Make Captain</button>`
+      : '';
+    return `<div>${player.team} | ${player.nickname} | ${player.role} | ${player.connected ? 'online' : 'offline'} ${assignBtn}</div>`;
+  }).join('');
+
+  playersList.innerHTML = playersHTML;
 }
 
 function renderControlsPanel(panel, snapshot) {
@@ -266,6 +285,44 @@ export function bootAdminController(root = globalThis.document) {
       syncPanels();
     });
   }
+
+  // Wire game control buttons
+  mount.querySelectorAll('[data-admin-action]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const action = btn.dataset.adminAction;
+      if (!client?.socket?.emit) return;
+      if (action === 'start') client.socket.emit('admin:start', {});
+      else if (action === 'pause') client.socket.emit('admin:pause', {});
+      else if (action === 'resume') client.socket.emit('admin:resume', {});
+      else if (action === 'reset') client.socket.emit('admin:reset', {});
+      else if (action === 'random_captain') {
+        const teamId = btn.dataset.team;
+        client.socket.emit('admin:random_captain', { teamId });
+      }
+    });
+  });
+
+  // Wire threshold inputs
+  mount.querySelectorAll('[data-threshold-level]').forEach(input => {
+    input.addEventListener('change', () => {
+      const level = Number(input.dataset.thresholdLevel);
+      const value = Number(input.value);
+      if (value > 0 && client?.socket?.emit) {
+        client.socket.emit('admin:set_solve_threshold', { level, value });
+      }
+    });
+  });
+
+  // Wire assign-captain button clicks via event delegation
+  const playersList = mount.querySelector('[data-players-list]');
+  playersList?.addEventListener('click', e => {
+    const btn = e.target.closest('[data-assign-captain]');
+    if (!btn || !client?.socket?.emit) return;
+    client.socket.emit('admin:assign_captain', {
+      playerId: btn.dataset.playerId,
+      teamId: btn.dataset.teamId,
+    });
+  });
 
   return {
     mount,

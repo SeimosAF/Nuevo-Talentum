@@ -23,12 +23,16 @@
 
       <section id="captain-feed" class="card panel" data-tab-panel data-tab="feed">
         <h2>Feed</h2>
-        <p>Feed placeholder.</p>
+        <div data-fragment-list><p>No fragments yet.</p></div>
+        <p data-fragment-status aria-live="polite"></p>
       </section>
 
       <section id="captain-attack" class="card panel" data-tab-panel data-tab="attack" hidden>
         <h2>Attack</h2>
-        <p>Attack placeholder.</p>
+        <div data-brute-force-display></div>
+        <p data-selected-fragment>No fragment selected.</p>
+        <button type="button" data-submit-fragment>Submit Fragment</button>
+        <p data-fragment-submit-status aria-live="polite"></p>
       </section>
 
       <section id="captain-status" class="card panel" data-tab-panel data-tab="status" hidden>

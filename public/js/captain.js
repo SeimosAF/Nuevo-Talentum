@@ -65,19 +65,52 @@ function renderFeedPanel(panel, viewState, selectedId, statusText) {
     return;
   }
 
-  const fragments = viewState.fragments.length === 0
-    ? ['No fragments yet.']
-    : viewState.fragments.map(fragment => {
-      const used = viewState.usedFragments.has(fragment.fragmentId) ? '✓' : '•';
-      const selected = fragment.fragmentId === selectedId ? ' [selected]' : '';
-      return `${used} ${fragment.word} — ${fragment.agentNickname}${selected}`;
-    });
+  const fragmentList = panel.querySelector?.('[data-fragment-list]');
+  const fragmentStatus = panel.querySelector?.('[data-fragment-status]');
+  
+  if (!fragmentList) {
+    // Fallback for tests that don't have the new structure
+    const fragments = viewState.fragments.length === 0
+      ? ['No fragments yet.']
+      : viewState.fragments.map(fragment => {
+        const used = viewState.usedFragments.has(fragment.fragmentId) ? '✓' : '•';
+        const selected = fragment.fragmentId === selectedId ? ' [selected]' : '';
+        return `${used} ${fragment.word} — ${fragment.agentNickname}${selected}`;
+      });
 
-  panel.textContent = [
-    'Feed',
-    `Status: ${statusText}`,
-    ...fragments,
-  ].join('\n');
+    panel.textContent = [
+      'Feed',
+      `Status: ${statusText}`,
+      ...fragments,
+    ].join('\n');
+    return;
+  }
+
+  // New interactive rendering
+  if (viewState.fragments.length === 0) {
+    fragmentList.innerHTML = '<p>No fragments yet.</p>';
+  } else {
+    const fragmentsHTML = viewState.fragments.map(fragment => {
+      const used = viewState.usedFragments.has(fragment.fragmentId) ? '✓' : '•';
+      const selected = fragment.fragmentId === selectedId ? ' [SELECTED]' : '';
+      return `<button type="button" data-select-fragment data-fragment-id="${fragment.fragmentId}">${used} ${fragment.word} — ${fragment.agentNickname}${selected}</button>`;
+    }).join('');
+    fragmentList.innerHTML = fragmentsHTML;
+  }
+
+  if (fragmentStatus) {
+    fragmentStatus.textContent = `Status: ${statusText}`;
+  }
+
+  // Update attack panel selected fragment display
+  const attackPanel = panel.parentElement?.querySelector?.('[data-tab="attack"]');
+  const selectedFragmentEl = attackPanel?.querySelector?.('[data-selected-fragment]');
+  if (selectedFragmentEl) {
+    const selectedFragment = viewState.fragments.find(f => f.fragmentId === selectedId);
+    selectedFragmentEl.textContent = selectedFragment
+      ? `Selected: ${selectedFragment.word} — ${selectedFragment.agentNickname}`
+      : 'No fragment selected.';
+  }
 }
 
 function renderStatusPanel(panel, viewState) {
@@ -205,6 +238,21 @@ export function bootCaptainController(root = globalThis.document) {
     });
   });
 
+  // Wire fragment selection via event delegation on feed panel
+  if (panels.feed?.addEventListener) {
+    panels.feed.addEventListener('click', e => {
+      const btn = e.target.closest('[data-select-fragment]');
+      if (!btn) return;
+      selectFragment(btn.dataset.fragmentId);
+    });
+  }
+
+  // Wire submit fragment button
+  const submitFragmentBtn = mount.querySelector('[data-submit-fragment]');
+  submitFragmentBtn?.addEventListener?.('click', () => {
+    submitSelectedFragment();
+  });
+
   const client = createSocketClient({
     role: 'captain',
     onStateSync: payload => {
@@ -256,6 +304,14 @@ export function bootCaptainController(root = globalThis.document) {
         viewState.usedFragments.add(payload.fragmentId);
         mount.dataset.fragmentStatus = 'submitted';
       }
+      syncPanels();
+    });
+
+    client.socket.on('game:reset', () => {
+      viewState.fragments = [];
+      viewState.usedFragments = new Set();
+      viewState.selectedFragmentId = null;
+      mount.dataset.fragmentStatus = 'idle';
       syncPanels();
     });
   }
