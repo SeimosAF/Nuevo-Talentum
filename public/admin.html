@@ -14,6 +14,11 @@
         <h1>Operations panel</h1>
         <p>Tabbed shell for players, controls, and logs.</p>
         <p data-admin-status aria-live="polite">pending</p>
+        <div class="admin-auth">
+          <label for="admin-key" class="sr-only">Admin key</label>
+          <input id="admin-key" class="input" type="text" placeholder="Admin key" data-admin-key-input>
+          <button type="button" data-admin-key-submit>Authenticate</button>
+        </div>
       </header>
 
       <nav class="tabs card" aria-label="Admin sections">

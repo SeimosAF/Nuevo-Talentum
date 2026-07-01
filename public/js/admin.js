@@ -1,4 +1,4 @@
-import { createSocketClient, getStoredToken, setStoredToken } from './socket-client.js';
+import { createSocketClient, getStoredToken } from './socket-client.js';
 
 const TAB_NAMES = ['players', 'controls', 'log'];
 
@@ -67,11 +67,11 @@ export function bootAdminController(root = globalThis.document) {
   const mount = root.querySelector('[data-admin-app]');
   if (!mount) return null;
 
-  // Guard: require a stored token. Do not rely on a global player role here —
+  // Guard: require a stored player token. Do not rely on a global player role here —
   // admin auth is handled via socket events (admin:authenticate -> admin:authenticated/admin:error).
-  const token = getStoredToken();
+  const playerToken = getStoredToken();
 
-  if (!token) {
+  if (!playerToken) {
     redirectTo('/');
     return null;
   }
@@ -101,21 +101,39 @@ export function bootAdminController(root = globalThis.document) {
     });
   });
 
-  const tokenInput = mount.querySelector?.('[data-token-input]');
-  if (tokenInput) {
-    const storedToken = getStoredToken();
-    if (storedToken && !tokenInput.value) {
-      tokenInput.value = storedToken;
+  const adminKeyInput = mount.querySelector?.('[data-admin-key-input]');
+  const ADMIN_KEY_STORAGE = 'nuevo-talentum:admin-key';
+  function getAdminKey() {
+    try {
+      const storage = globalThis.localStorage ?? null;
+      const k = storage?.getItem(ADMIN_KEY_STORAGE);
+      return k && k.trim() ? k : null;
+    } catch {
+      return null;
+    }
+  }
+
+  if (adminKeyInput) {
+    const storedAdminKey = getAdminKey();
+    if (storedAdminKey && !adminKeyInput.value) {
+      adminKeyInput.value = storedAdminKey;
     }
 
-    tokenInput.addEventListener?.('change', () => {
-      setStoredToken(tokenInput.value);
-      // if client exists, attempt to re-authenticate with the updated key
-      if (client?.socket?.emit) {
-        try {
-          client.socket.emit('admin:authenticate', { key: tokenInput.value });
-        } catch {}
-      }
+    adminKeyInput.addEventListener?.('change', () => {
+      try {
+        const storage = globalThis.localStorage ?? null;
+        const normalized = (adminKeyInput.value || '').trim();
+        if (storage) {
+          if (normalized) storage.setItem(ADMIN_KEY_STORAGE, normalized);
+          else storage.removeItem(ADMIN_KEY_STORAGE);
+        }
+        // if client exists, attempt to re-authenticate with the updated key
+        if (client?.socket?.emit) {
+          try {
+            client.socket.emit('admin:authenticate', { key: adminKeyInput.value });
+          } catch {}
+        }
+      } catch {}
     });
   }
 
@@ -123,8 +141,8 @@ export function bootAdminController(root = globalThis.document) {
   const client = createSocketClient({
     role: 'admin',
     onConnect: api => {
-      // prefer explicit key input, then stored key
-      const attemptKey = tokenInput?.value || getStoredToken() || token;
+      // prefer explicit admin key input, then stored admin key, then player token
+      const attemptKey = adminKeyInput?.value || getAdminKey() || playerToken;
       if (attemptKey && api?.socket?.emit) {
         try {
           api.socket.emit('admin:authenticate', { key: attemptKey });
@@ -167,7 +185,7 @@ export function bootAdminController(root = globalThis.document) {
   return {
     mount,
     state,
-    token,
+    token: playerToken,
     client,
   };
 }
