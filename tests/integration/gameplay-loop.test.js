@@ -169,34 +169,63 @@ test('correct packet submission emits fragment, progress, and next packet assign
   }
 });
 
-test('correct packet submission does not assign a replacement while paused', async () => {
+test('paused submit is rejected and packet remains active until resumed', async () => {
   const harness = await createGameLoopHarness();
   let agentSocket;
   try {
     agentSocket = await connectClient(harness.port);
-    const { packet } = await registerFieldAgent(agentSocket, 'Nova', 'Alpha');
+    const { player: agentPlayer, packet } = await registerFieldAgent(agentSocket, 'Nova', 'Alpha');
 
+    // pause the game
     harness.state.status = 'paused';
 
     let replacementPacket = null;
+    let sawFragmentNew = false;
+    let sawTeamProgress = false;
+    let sawTeamLevelUp = false;
+    let sawGameEnded = false;
     agentSocket.on('packet:assigned', nextPacket => {
       replacementPacket = nextPacket;
     });
+    agentSocket.on('fragment:new', () => { sawFragmentNew = true; });
+    agentSocket.on('team:progress_update', () => { sawTeamProgress = true; });
+    agentSocket.on('team:level_up', () => { sawTeamLevelUp = true; });
+    agentSocket.on('game:ended', () => { sawGameEnded = true; });
 
+    // attempt to submit while paused
     const resultPromise = waitForEvent(agentSocket, 'packet:result');
     agentSocket.emit('packet:submit', { packetId: packet.id, answer: packet.plaintext });
 
     const result = await resultPromise;
     await new Promise(resolve => setTimeout(resolve, 100));
 
-    assert.deepEqual(result, {
-      correct: true,
-      packetId: packet.id,
-      message: 'Correct submission.',
-    });
-    assert.equal(harness.state.activePackets.has(packet.id), false);
-    assert.equal(harness.state.activePackets.size, 0);
+    // submission should be rejected and packet should remain active
+    assert.equal(result.correct, false);
+    assert.equal(harness.state.activePackets.has(packet.id), true);
     assert.equal(replacementPacket, null);
+
+        // no side-effect events should have been emitted while paused
+        assert.equal(sawFragmentNew, false);
+        assert.equal(sawTeamProgress, false);
+        assert.equal(sawTeamLevelUp, false);
+        assert.equal(sawGameEnded, false);
+
+    // resume the game and submit again — it should now process normally
+    harness.state.status = 'active';
+
+    const result2Promise = waitForEvent(agentSocket, 'packet:result');
+    const nextPacketPromise = waitForEvent(agentSocket, 'packet:assigned');
+    agentSocket.emit('packet:submit', { packetId: packet.id, answer: packet.plaintext });
+
+    const result2 = await result2Promise;
+    const nextPacket = await nextPacketPromise;
+
+    assert.equal(result2.correct, true);
+    assert.equal(harness.state.activePackets.has(packet.id), false);
+    assert.equal(nextPacket.playerId, agentPlayer.id);
+    assert.equal(nextPacket.team, 'Alpha');
+    assert.equal(nextPacket.id !== packet.id, true);
+    assert.equal(harness.state.activePackets.has(nextPacket.id), true);
   } finally {
     await disconnectClient(agentSocket);
     await harness.close();

@@ -164,6 +164,16 @@ export function registerGameEvents(
       const packetId = payload?.packetId;
       const packet = packetId ? getActivePacket(state, packetId) : null;
       const answer = normalizeAnswer(payload?.answer);
+
+      if (state.status !== 'active') {
+        socket.emit('packet:result', {
+          correct: false,
+          packetId,
+          message: 'Game is not active.',
+        });
+        return;
+      }
+
       const isCorrect =
         Boolean(player && packet) &&
         packet.playerId === player.id &&
@@ -196,20 +206,20 @@ export function registerGameEvents(
         timestamp: Date.now(),
       };
 
-      io.to(captainRoom(player.team)).emit('fragment:new', fragment);
+      io.to(captainRoom(packet.team)).emit('fragment:new', fragment);
 
-      const { levelUp, ended } = applyFragment(state, player.team);
-      const team = state.teams[player.team];
+      const { levelUp, ended } = applyFragment(state, packet.team);
+      const team = state.teams[packet.team];
 
       io.emit('team:progress_update', {
-        teamId: player.team,
+              teamId: packet.team,
         progress: team.brute_force_progress,
         level: team.level,
       });
 
       if (levelUp) {
         io.emit('team:level_up', {
-          teamId: player.team,
+                teamId: packet.team,
           newLevel: team.level,
           cipherType: cipherForTeam(team.level),
         });
@@ -217,7 +227,7 @@ export function registerGameEvents(
 
       if (ended) {
         io.emit('game:ended', {
-          winnerTeam: player.team,
+                winnerTeam: packet.team,
         });
         return;
       }
