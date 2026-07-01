@@ -508,7 +508,7 @@ export function registerGameEvents(
       state.ended = false;
       io.emit('game:started', {});
 
-      // Immediately assign packets to all connected non-captain field agents so the
+      // Immediately assign packets only to connected non-captain field agents so the
       // active game starts pumping packets without waiting for player actions.
       for (const player of playersByToken.values()) {
         if (!player || player.role === 'captain') {
@@ -516,7 +516,10 @@ export function registerGameEvents(
         }
 
         const connectedSocket = getConnectedPlayerSocket(activeSocketsByToken, player);
-        assignPacketToPlayer(connectedSocket, state, player, packetFactory);
+        // Do not create active packets for offline players — only assign when a socket is connected.
+        if (connectedSocket && connectedSocket.connected) {
+          assignPacketToPlayer(connectedSocket, state, player, packetFactory);
+        }
       }
     });
 
