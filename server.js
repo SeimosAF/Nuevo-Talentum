@@ -7,17 +7,29 @@ import { fileURLToPath } from 'node:url';
 
 import { createGameState } from './game/state.js';
 import { registerGameEvents } from './game/events.js';
+import { createLogger } from './utils/logger.js';
+import { detectLanIp, joinUrl } from './utils/qr.js';
 
 export async function createServer({
   port = 3000,
   host = '127.0.0.1',
   inMemoryDb = false,
   adminAuthKey = 'dev-admin',
+  logger = createLogger(),
 } = {}) {
   const app = express();
   const __filename = fileURLToPath(import.meta.url);
   const __dirname = dirname(__filename);
   const publicDir = join(__dirname, 'public');
+  let resolvedPort = port;
+
+  function buildRuntimeSnapshot() {
+    return {
+      lanIp: detectLanIp(),
+      joinUrl: joinUrl(resolvedPort),
+      log: [...(logger?.entries ?? [])],
+    };
+  }
 
   app.use(express.static(publicDir));
 
@@ -25,11 +37,18 @@ export async function createServer({
     res.json({ status: 'ok' });
   });
 
+  app.get('/api/runtime', (req, res) => {
+    if (req.headers['x-admin-key'] !== adminAuthKey) {
+      return res.status(401).json({ error: 'Unauthorized' });
+    }
+    res.json(buildRuntimeSnapshot());
+  });
+
   const shellRoutes = new Map([
     ['/', 'index.html'],
     ['/field-agent', 'field-agent.html'],
     ['/captain', 'captain.html'],
-    ['/admin', 'admin.html']
+    ['/admin', 'admin.html'],
   ]);
 
   for (const [route, file] of shellRoutes) {
@@ -43,7 +62,13 @@ export async function createServer({
   const state = createGameState();
   const playersByToken = new Map();
 
-  registerGameEvents(io, { state, playersByToken, adminAuthKey });
+  registerGameEvents(io, {
+    state,
+    playersByToken,
+    adminAuthKey,
+    logger,
+    getRuntimeInfo: buildRuntimeSnapshot,
+  });
 
   await new Promise((resolve, reject) => {
     server.listen(port, host);
@@ -52,13 +77,34 @@ export async function createServer({
   });
 
   const addr = server.address();
-  const resolvedPort = addr && typeof addr === 'object' ? addr.port : port;
+  resolvedPort = addr && typeof addr === 'object' ? addr.port : port;
+  logger?.info?.('server.started', { host, port: resolvedPort, inMemoryDb });
 
   return {
     appServer: {
-      close: () => new Promise((resolve, reject) => io.close(err => (err ? reject(err) : resolve())))
+      close: () => new Promise((resolve, reject) => {
+        io.close(error => {
+          if (error) {
+            reject(error);
+            return;
+          }
+
+          server.close(closeError => {
+            if (closeError) {
+              if (closeError.code === 'ERR_SERVER_NOT_RUNNING') {
+                resolve();
+                return;
+              }
+              reject(closeError);
+              return;
+            }
+
+            resolve();
+          });
+        });
+      }),
     },
-    port: resolvedPort
+    port: resolvedPort,
   };
 }
 
@@ -74,13 +120,11 @@ export function getAdminAuthKey(env = process.env) {
   return typeof key === 'string' && key.trim() ? key.trim() : 'dev-admin';
 }
 
-// Export helper to start using env mapping (useful for testing)
 export function startDirectlyFromEnv(env = process.env, startFn = createServer) {
   const { port, host } = getStartupOptions(env);
   return startFn({ port, host, adminAuthKey: getAdminAuthKey(env) });
 }
 
-// Auto-start only when executed directly
 if (import.meta && typeof import.meta.url === 'string') {
   const startedDirectly = (() => {
     try {
@@ -93,14 +137,11 @@ if (import.meta && typeof import.meta.url === 'string') {
   })();
 
   if (startedDirectly) {
-    // use exported helper so wiring is testable
     startDirectlyFromEnv()
-      .then(({ port }) => {
-        // eslint-disable-next-line no-console
-        console.log(`Server listening on port ${port}`);
+      .then(({ port: listeningPort }) => {
+        console.log(`Server listening on port ${listeningPort} (${joinUrl(listeningPort)})`);
       })
       .catch(err => {
-        // eslint-disable-next-line no-console
         console.error('Failed to start server', err);
         process.exit(1);
       });
