@@ -58,13 +58,13 @@ async function disconnectClient(socket) {
   await disconnected;
 }
 
-async function createAdminHarness() {
+async function createAdminHarness(adminAuthKey = 'dev-admin') {
   const app = http.createServer();
   const ioServer = new SocketIOServer(app);
   const state = createGameState({ thresholds: { 1: 2, 2: 3, 3: 4 } });
   const playersByToken = new Map();
 
-  registerGameEvents(ioServer, { state, playersByToken });
+  registerGameEvents(ioServer, { state, playersByToken, adminAuthKey });
 
   await new Promise((resolve, reject) => {
     app.listen(0, '127.0.0.1');
@@ -102,9 +102,9 @@ async function registerFieldAgent(socket, nickname, team) {
   return { player: sync.player, packet };
 }
 
-async function authenticateAdmin(socket) {
+async function authenticateAdmin(socket, key = 'dev-admin') {
   const authPromise = waitForEvent(socket, 'admin:authenticated');
-  socket.emit('admin:authenticate');
+  socket.emit('admin:authenticate', { key });
   await authPromise;
 }
 
@@ -266,6 +266,30 @@ test('unauthorized admin actions are rejected', async () => {
     });
     assert.equal(harness.state.status, 'active');
     assert.equal(harness.state.activePackets.has('packet-1'), true);
+  } finally {
+    await disconnectClient(adminSocket);
+    await harness.close();
+  }
+});
+
+test('admin authentication requires the configured key', async () => {
+  const harness = await createAdminHarness('unit-test-key');
+  let adminSocket;
+
+  try {
+    adminSocket = await connectClient(harness.port);
+
+    const unauthorizedError = waitForEvent(adminSocket, 'admin:error');
+    adminSocket.emit('admin:authenticate', { key: 'wrong-key' });
+
+    assert.deepEqual(await unauthorizedError, {
+      code: 'UNAUTHORIZED',
+      message: 'Admin authentication required.',
+    });
+
+    const authPromise = waitForEvent(adminSocket, 'admin:authenticated');
+    adminSocket.emit('admin:authenticate', { key: 'unit-test-key' });
+    assert.deepEqual(await authPromise, { authorized: true });
   } finally {
     await disconnectClient(adminSocket);
     await harness.close();

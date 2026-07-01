@@ -58,13 +58,13 @@ async function disconnectClient(socket) {
   await disconnected;
 }
 
-async function createAdminHarness() {
+async function createAdminHarness(adminAuthKey = 'dev-admin') {
   const app = http.createServer();
   const ioServer = new SocketIOServer(app);
   const state = createGameState({ thresholds: { 1: 2, 2: 3, 3: 4 } });
   const playersByToken = new Map();
 
-  registerGameEvents(ioServer, { state, playersByToken });
+  registerGameEvents(ioServer, { state, playersByToken, adminAuthKey });
 
   await new Promise((resolve, reject) => {
     app.listen(0, '127.0.0.1');
@@ -93,9 +93,9 @@ async function registerPlayer(socket, nickname, team) {
   return sync.player;
 }
 
-async function authenticateAdmin(socket) {
+async function authenticateAdmin(socket, key = 'dev-admin') {
   const authPromise = waitForEvent(socket, 'admin:authenticated');
-  socket.emit('admin:authenticate');
+  socket.emit('admin:authenticate', { key });
   await authPromise;
 }
 

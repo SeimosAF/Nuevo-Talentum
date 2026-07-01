@@ -40,6 +40,17 @@ function applyAdminTabState(root, state) {
   });
 }
 
+function applyAdminStatus(root, status) {
+  const statusText = typeof status === 'string' && status.trim() ? status.trim() : 'pending';
+  const statusElement = root?.querySelector?.('[data-admin-status]');
+
+  root.dataset.adminStatus = statusText;
+
+  if (statusElement) {
+    statusElement.textContent = statusText;
+  }
+}
+
 function redirectTo(path) {
   const location = globalThis.window?.location ?? globalThis.location ?? null;
   if (typeof location?.replace === 'function') {
@@ -67,6 +78,7 @@ export function bootAdminController(root = globalThis.document) {
 
   mount.dataset.controllerReady = 'true';
   mount.dataset.adminAuthorized = 'false';
+  applyAdminStatus(mount, 'pending');
 
   // reflect role on mount when available (tests and parity with other controllers)
   const player = globalThis.__NUEVO_TALENTUM_PLAYER__ ?? null;
@@ -98,10 +110,10 @@ export function bootAdminController(root = globalThis.document) {
 
     tokenInput.addEventListener?.('change', () => {
       setStoredToken(tokenInput.value);
-      // if client exists, attempt to re-authenticate with new token
+      // if client exists, attempt to re-authenticate with the updated key
       if (client?.socket?.emit) {
         try {
-          client.socket.emit('admin:authenticate', { token: tokenInput.value });
+          client.socket.emit('admin:authenticate', { key: tokenInput.value });
         } catch {}
       }
     });
@@ -111,25 +123,34 @@ export function bootAdminController(root = globalThis.document) {
   const client = createSocketClient({
     role: 'admin',
     onConnect: api => {
-      // prefer explicit token input, then stored token
-      const attemptToken = tokenInput?.value || getStoredToken() || token;
-      if (attemptToken && api?.socket?.emit) {
+      // prefer explicit key input, then stored key
+      const attemptKey = tokenInput?.value || getStoredToken() || token;
+      if (attemptKey && api?.socket?.emit) {
         try {
-          api.socket.emit('admin:authenticate', { token: attemptToken });
+          api.socket.emit('admin:authenticate', { key: attemptKey });
         } catch {}
       }
     },
     onDisconnect: () => {
       mount.dataset.adminAuthorized = 'false';
+      applyAdminStatus(mount, 'pending');
     },
     onConnectError: () => {
       mount.dataset.adminAuthorized = 'false';
+      applyAdminStatus(mount, 'pending');
+    },
+    onStateSync: payload => {
+      const gameStatus = payload?.state?.status;
+      if (typeof gameStatus === 'string' && gameStatus.trim()) {
+        applyAdminStatus(mount, gameStatus);
+      }
     },
   });
 
   if (client?.socket) {
     client.socket.on('admin:authenticated', payload => {
       mount.dataset.adminAuthorized = 'true';
+      applyAdminStatus(mount, 'authenticated');
       const admin = payload?.admin ?? null;
       if (admin) {
         globalThis.__NUEVO_TALENTUM_PLAYER__ = admin;
@@ -139,6 +160,7 @@ export function bootAdminController(root = globalThis.document) {
 
     client.socket.on('admin:error', () => {
       mount.dataset.adminAuthorized = 'false';
+      applyAdminStatus(mount, 'unauthorized');
     });
   }
 

@@ -8,7 +8,12 @@ import { fileURLToPath } from 'node:url';
 import { createGameState } from './game/state.js';
 import { registerGameEvents } from './game/events.js';
 
-export async function createServer({ port = 3000, host = '127.0.0.1', inMemoryDb = false } = {}) {
+export async function createServer({
+  port = 3000,
+  host = '127.0.0.1',
+  inMemoryDb = false,
+  adminAuthKey = 'dev-admin',
+} = {}) {
   const app = express();
   const __filename = fileURLToPath(import.meta.url);
   const __dirname = dirname(__filename);
@@ -38,7 +43,7 @@ export async function createServer({ port = 3000, host = '127.0.0.1', inMemoryDb
   const state = createGameState();
   const playersByToken = new Map();
 
-  registerGameEvents(io, { state, playersByToken });
+  registerGameEvents(io, { state, playersByToken, adminAuthKey });
 
   await new Promise((resolve, reject) => {
     server.listen(port, host);
@@ -64,10 +69,15 @@ export function getStartupOptions(env = process.env) {
   return { port, host };
 }
 
+export function getAdminAuthKey(env = process.env) {
+  const key = env.ADMIN_KEY;
+  return typeof key === 'string' && key.trim() ? key.trim() : 'dev-admin';
+}
+
 // Export helper to start using env mapping (useful for testing)
 export function startDirectlyFromEnv(env = process.env, startFn = createServer) {
   const { port, host } = getStartupOptions(env);
-  return startFn({ port, host });
+  return startFn({ port, host, adminAuthKey: getAdminAuthKey(env) });
 }
 
 // Auto-start only when executed directly

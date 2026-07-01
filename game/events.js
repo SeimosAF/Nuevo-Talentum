@@ -285,11 +285,14 @@ export function registerGameEvents(
     state = createGameState(),
     playersByToken = new Map(),
     packetFactory: providedPacketFactory,
+    adminAuthKey = 'dev-admin',
   } = {},
 ) {
   const activeSocketsByToken = new Map();
   const packetFactory =
     providedPacketFactory ?? createPacketFactory({ words: WORD_DICTIONARY_WORDS });
+  const configuredAdminAuthKey =
+    typeof adminAuthKey === 'string' && adminAuthKey.trim() ? adminAuthKey : 'dev-admin';
 
   function claimOwnership(token, socket) {
     const previousSocket = activeSocketsByToken.get(token);
@@ -348,7 +351,10 @@ export function registerGameEvents(
     });
 
     socket.on('admin:authenticate', payload => {
-      if (!validateEmptyAdminPayload(socket, payload)) {
+      const key = isPlainObject(payload) && typeof payload.key === 'string' ? payload.key : null;
+
+      if (key !== configuredAdminAuthKey) {
+        emitAdminError(socket, 'UNAUTHORIZED', 'Admin authentication required.');
         return;
       }
 
