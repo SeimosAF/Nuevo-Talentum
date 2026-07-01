@@ -1,4 +1,4 @@
-import { getStoredToken, setStoredToken } from './socket-client.js';
+import { getStoredToken, setStoredToken, requireRole } from './socket-client.js';
 
 const TAB_NAMES = ['players', 'controls', 'log'];
 
@@ -40,13 +40,40 @@ function applyAdminTabState(root, state) {
   });
 }
 
+function redirectTo(path) {
+  const location = globalThis.window?.location ?? globalThis.location ?? null;
+  if (typeof location?.replace === 'function') {
+    location.replace(path);
+    return true;
+  }
+
+  return false;
+}
+
 export function bootAdminController(root = globalThis.document) {
   if (!root?.querySelector) return null;
 
   const mount = root.querySelector('[data-admin-app]');
   if (!mount) return null;
 
+  // Guard: require a stored token and a player with admin/facilitator role.
+  const token = getStoredToken();
+  const player = globalThis.__NUEVO_TALENTUM_PLAYER__ ?? null;
+
+  if (!token) {
+    redirectTo('/');
+    return null;
+  }
+
+  if (!player || !(requireRole('admin', player) || requireRole('facilitator', player))) {
+    redirectTo('/');
+    return null;
+  }
+
   mount.dataset.controllerReady = 'true';
+
+  // reflect role on mount for tests and behavior parity with other controllers
+  mount.dataset.playerRole = player.role ?? '';
 
   const state = nextTabState('players', mount.dataset?.activeTab);
   applyAdminTabState(mount, state);
@@ -76,7 +103,7 @@ export function bootAdminController(root = globalThis.document) {
   return {
     mount,
     state,
-    token: getStoredToken(),
+    token,
   };
 }
 
