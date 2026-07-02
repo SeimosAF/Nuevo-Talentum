@@ -108,13 +108,29 @@ function renderControlsPanel(panel, snapshot) {
   if (!panel) return;
 
   const thresholds = snapshot.state?.thresholds ?? {};
-  panel.textContent = [
-    'Controls',
-    `Status: ${snapshot.state?.status ?? 'pending'}`,
-    `Level 1: ${thresholds[1] ?? '-'}`,
-    `Level 2: ${thresholds[2] ?? '-'}`,
-    `Level 3: ${thresholds[3] ?? '-'}`,
-  ].join('\n');
+
+  if (typeof panel.querySelector !== 'function') {
+    panel.textContent = [
+      'Controls',
+      `Status: ${snapshot.state?.status ?? 'pending'}`,
+      `Level 1: ${thresholds[1] ?? '-'}`,
+      `Level 2: ${thresholds[2] ?? '-'}`,
+      `Level 3: ${thresholds[3] ?? '-'}`,
+    ].join('\n');
+    return;
+  }
+
+  const statusEl = panel.querySelector('[data-admin-game-status]');
+  if (statusEl) {
+    statusEl.textContent = `Status: ${snapshot.state?.status ?? 'pending'}`;
+  }
+
+  [1, 2, 3].forEach(level => {
+    const input = panel.querySelector(`[data-threshold-level="${level}"]`);
+    if (input && thresholds[level] != null) {
+      input.value = thresholds[level];
+    }
+  });
 }
 
 function renderLogPanel(panel, snapshot) {
@@ -124,11 +140,24 @@ function renderLogPanel(panel, snapshot) {
     ? snapshot.log.map(entry => `${entry.timestamp} ${entry.level} ${entry.event}`)
     : ['No log entries yet.'];
 
-  panel.textContent = [
-    'Log',
-    `Join URL: ${snapshot.runtime?.joinUrl ?? 'pending'}`,
-    ...logLines,
-  ].join('\n');
+  if (typeof panel.querySelector !== 'function') {
+    panel.textContent = [
+      'Log',
+      `Join URL: ${snapshot.runtime?.joinUrl ?? 'pending'}`,
+      ...logLines,
+    ].join('\n');
+    return;
+  }
+
+  const joinUrlEl = panel.querySelector('[data-join-url]');
+  if (joinUrlEl) {
+    joinUrlEl.textContent = `Join URL: ${snapshot.runtime?.joinUrl ?? 'pending'}`;
+  }
+
+  const logList = panel.querySelector('[data-log-list]');
+  if (logList) {
+    logList.textContent = logLines.join('\n');
+  }
 }
 
 export function bootAdminController(root = globalThis.document) {
