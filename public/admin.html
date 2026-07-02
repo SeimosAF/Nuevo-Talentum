@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="es">
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -10,52 +10,52 @@
   <body>
     <main class="app-shell app-shell--admin" data-admin-app data-active-tab="players">
       <header class="page-header card">
-        <p class="eyebrow">Admin</p>
-        <h1>Operations panel</h1>
-        <p>Tabbed shell for players, controls, and logs.</p>
-        <p data-admin-status aria-live="polite">pending</p>
+        <p class="eyebrow">Administración</p>
+        <h1>Panel de operaciones</h1>
+        <p>Pestañas de jugadores, controles y registro.</p>
+        <p data-admin-status aria-live="polite">pendiente</p>
         <div class="admin-auth">
-          <label for="admin-key" class="sr-only">Admin key</label>
-          <input id="admin-key" class="input" type="text" placeholder="Admin key" data-admin-key-input>
-          <button type="button" data-admin-key-submit>Authenticate</button>
+          <label for="admin-key" class="sr-only">Clave de administrador</label>
+          <input id="admin-key" class="input" type="text" placeholder="Clave de administrador" data-admin-key-input>
+          <button type="button" data-admin-key-submit>Autenticar</button>
         </div>
       </header>
 
-      <nav class="tabs card" aria-label="Admin sections">
-        <button id="admin-players-tab" class="tab" type="button" data-tab="players" aria-pressed="true">Players</button>
-        <button id="admin-controls-tab" class="tab" type="button" data-tab="controls" aria-pressed="false">Controls</button>
-        <button id="admin-log-tab" class="tab" type="button" data-tab="log" aria-pressed="false">Log</button>
+      <nav class="tabs card" aria-label="Secciones de administración">
+        <button id="admin-players-tab" class="tab" type="button" data-tab="players" aria-pressed="true">Jugadores</button>
+        <button id="admin-controls-tab" class="tab" type="button" data-tab="controls" aria-pressed="false">Controles</button>
+        <button id="admin-log-tab" class="tab" type="button" data-tab="log" aria-pressed="false">Registro</button>
       </nav>
 
       <section id="admin-players" class="card panel" data-tab-panel data-tab="players">
-        <h2>Players</h2>
-        <div data-players-list>No players connected.</div>
+        <h2>Jugadores</h2>
+        <div data-players-list>No hay jugadores conectados.</div>
         <hr>
-        <h3>Random Captain</h3>
-        <button type="button" data-admin-action="random_captain" data-team="Alpha">Random Captain — Alpha</button>
-        <button type="button" data-admin-action="random_captain" data-team="Omega">Random Captain — Omega</button>
+        <h3>Capitán aleatorio</h3>
+        <button type="button" data-admin-action="random_captain" data-team="Alpha">Elegir capitán — Alpha</button>
+        <button type="button" data-admin-action="random_captain" data-team="Omega">Elegir capitán — Omega</button>
       </section>
 
       <section id="admin-controls" class="card panel" data-tab-panel data-tab="controls" hidden>
-        <h2>Controls</h2>
-        <p data-admin-game-status>Status: pending</p>
+        <h2>Controles</h2>
+        <p data-admin-game-status>Estado: pendiente</p>
         <div class="stack">
-          <button type="button" data-admin-action="start">Start Game</button>
-          <button type="button" data-admin-action="pause">Pause Game</button>
-          <button type="button" data-admin-action="resume">Resume Game</button>
-          <button type="button" data-admin-action="reset">Reset Game</button>
+          <button type="button" data-admin-action="start">Iniciar partida</button>
+          <button type="button" data-admin-action="pause">Pausar partida</button>
+          <button type="button" data-admin-action="resume">Reanudar partida</button>
+          <button type="button" data-admin-action="reset">Reiniciar partida</button>
         </div>
         <hr>
-        <h3>Solve Thresholds (lobby only)</h3>
-        <label>Level 1: <input type="number" min="1" data-threshold-level="1" value="15"></label>
-        <label>Level 2: <input type="number" min="1" data-threshold-level="2" value="20"></label>
-        <label>Level 3: <input type="number" min="1" data-threshold-level="3" value="25"></label>
+        <h3>Umbrales de aciertos (solo lobby)</h3>
+        <label>Nivel 1: <input type="number" min="1" data-threshold-level="1" value="15"></label>
+        <label>Nivel 2: <input type="number" min="1" data-threshold-level="2" value="20"></label>
+        <label>Nivel 3: <input type="number" min="1" data-threshold-level="3" value="25"></label>
       </section>
 
       <section id="admin-log" class="card panel" data-tab-panel data-tab="log" hidden>
-        <h2>Log</h2>
-        <p data-join-url>Join URL: pending</p>
-        <pre data-log-list>No log entries yet.</pre>
+        <h2>Registro</h2>
+        <p data-join-url>URL de acceso: pendiente</p>
+        <pre data-log-list>Aún no hay eventos registrados.</pre>
       </section>
     </main>
     <script src="/socket.io/socket.io.js"></script>

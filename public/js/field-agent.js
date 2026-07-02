@@ -40,6 +40,20 @@ function updateMountState(mount, state, components) {
   mount.dataset.currentCipher = state.currentPacket?.cipher_type ?? '';
   mount.dataset.currentPacketId = state.currentPacket?.id ?? '';
   mount.dataset.packetLocked = components.spectrum.isLocked() ? 'true' : 'false';
+  mount.dataset.endResult = state.endResult ?? '';
+}
+
+function renderEndingPanel(endingPanel, player, winnerTeam) {
+  if (!endingPanel) {
+    return;
+  }
+
+  const won = Boolean(player?.team) && winnerTeam === player.team;
+  endingPanel.hidden = false;
+  endingPanel.dataset.result = won ? 'win' : 'lose';
+  endingPanel.textContent = won
+    ? '¡Victoria! Tu equipo ha descifrado el objetivo final.'
+    : 'Derrota. El equipo rival ganó esta partida.';
 }
 
 export function bootFieldAgentController(root = globalThis.document) {
@@ -54,6 +68,7 @@ export function bootFieldAgentController(root = globalThis.document) {
   }
 
   const panels = resolvePanels(mount);
+  const endingPanel = mount.querySelector?.('[data-ending-screen]');
 
   // Use dedicated display sub-containers when present (browser) so components
   // don't wipe the slider / answer input / submit button. Fall back to the
@@ -69,30 +84,35 @@ export function bootFieldAgentController(root = globalThis.document) {
     atbash: createAtbashGrid(cipherContainer),
     vigenere: createVigenereRack(cipherContainer),
   };
+
   const state = {
     currentPacket: null,
     status: 'lobby',
     player: null,
     answer: '',
+    endResult: '',
   };
 
   function syncCipherPanel() {
     const component = activeCipherComponent(components, state.currentPacket?.cipher_type);
+    const revealed = components.spectrum.isLocked();
+
     if (state.currentPacket) {
-      component.setPacket(state.currentPacket);
+      component.setPacket(state.currentPacket, { revealed });
+      component.setRevealed?.(revealed);
       if (state.answer) {
         component.setAnswer(state.answer);
       }
     } else {
-      component.setFeedback('Awaiting packet assignment.');
+      component.setFeedback('Esperando asignación de paquete.');
     }
+
     return component;
   }
 
   function syncPacketPanel() {
-    components.packetDisplay.render(state.currentPacket, {
-      revealed: components.spectrum.isLocked(),
-    });
+    const revealed = components.spectrum.isLocked();
+    components.packetDisplay.render(state.currentPacket, { revealed });
   }
 
   function syncAll() {
@@ -109,14 +129,53 @@ export function bootFieldAgentController(root = globalThis.document) {
     updateMountState(mount, state, components);
   }
 
+  function resetInputs() {
+    const slider = mount.querySelector?.('[data-spectrum-slider]');
+    const answerInput = mount.querySelector?.('[data-cipher-answer]');
+    const feedbackEl = mount.querySelector?.('[data-submit-feedback]');
+    const caesarDial = mount.querySelector?.('[data-caesar-shift-dial]');
+    const caesarDialValue = mount.querySelector?.('[data-caesar-shift-value]');
+
+    if (slider) {
+      slider.value = '0';
+    }
+    if (answerInput) {
+      answerInput.value = '';
+    }
+    if (feedbackEl) {
+      feedbackEl.textContent = '';
+    }
+    if (caesarDial) {
+      caesarDial.value = '0';
+    }
+    if (caesarDialValue) {
+      caesarDialValue.textContent = '0';
+    }
+  }
+
+  function clearCurrentPacket() {
+    state.currentPacket = null;
+    state.answer = '';
+    syncAll();
+  }
+
   function setAnswer(answer) {
     state.answer = typeof answer === 'string' ? answer.trim() : '';
     activeCipherComponent(components, state.currentPacket?.cipher_type).setAnswer(state.answer);
     return state.answer;
   }
 
+  function setCaesarShift(shift) {
+    components.caesar.setDialShift(shift);
+    return components.caesar.getDialShift();
+  }
+
   function submitAnswer(answer = state.answer) {
     if (!state.currentPacket || !client?.socket?.emit) {
+      return null;
+    }
+
+    if (!components.spectrum.isLocked()) {
       return null;
     }
 
@@ -127,12 +186,22 @@ export function bootFieldAgentController(root = globalThis.document) {
     };
 
     client.socket.emit('packet:submit', payload);
+    clearCurrentPacket();
+    const spectrumSlider = mount.querySelector?.('[data-spectrum-slider]');
+    const answerInput = mount.querySelector?.('[data-cipher-answer]');
+    const caesarDialInput = mount.querySelector?.('[data-caesar-shift-dial]');
+    const caesarDialText = mount.querySelector?.('[data-caesar-shift-value]');
+    if (spectrumSlider) spectrumSlider.value = '0';
+    if (answerInput) answerInput.value = '';
+    if (caesarDialInput) caesarDialInput.value = '0';
+    if (caesarDialText) caesarDialText.textContent = '0';
     return payload;
   }
 
   function tuneSpectrum(value) {
     components.spectrum.setValue(value);
     syncPacketPanel();
+    syncCipherPanel();
     updateMountState(mount, state, components);
     return components.spectrum.getState();
   }
@@ -145,20 +214,36 @@ export function bootFieldAgentController(root = globalThis.document) {
   const answerInput = mount.querySelector('[data-cipher-answer]');
   const submitBtn = mount.querySelector('[data-submit-answer]');
   const feedbackEl = mount.querySelector('[data-submit-feedback]');
+  const caesarDial = mount.querySelector('[data-caesar-shift-dial]');
+  const caesarDialValue = mount.querySelector('[data-caesar-shift-value]');
 
   slider?.addEventListener('input', () => {
     const specState = tuneSpectrum(Number(slider.value));
     if (specState.locked && answerInput) answerInput.focus();
   });
 
+  caesarDial?.addEventListener('input', () => {
+    const shift = setCaesarShift(Number(caesarDial.value));
+    if (caesarDialValue) {
+      caesarDialValue.textContent = String(shift);
+    }
+  });
+
   submitBtn?.addEventListener('click', () => {
     const answer = answerInput?.value?.trim() ?? '';
     if (!answer) {
-      if (feedbackEl) feedbackEl.textContent = 'Enter an answer first.';
+      if (feedbackEl) feedbackEl.textContent = 'Escribe una respuesta antes de enviar.';
       return;
     }
-    submitAnswer(answer);
-    if (feedbackEl) feedbackEl.textContent = 'Submitted…';
+    if (!components.spectrum.isLocked()) {
+      if (feedbackEl) feedbackEl.textContent = 'Debes bloquear la sintonía para revelar el cifrado.';
+      return;
+    }
+
+    const payload = submitAnswer(answer);
+    if (payload && feedbackEl) {
+      feedbackEl.textContent = 'Envío registrado. El capitán lo revisará.';
+    }
   });
 
   const client = createSocketClient({
@@ -192,29 +277,34 @@ export function bootFieldAgentController(root = globalThis.document) {
       state.currentPacket = packet ?? null;
       state.answer = '';
       components.spectrum.setPacket(packet);
-      activeCipherComponent(components, packet?.cipher_type).setPacket(packet);
-      syncPacketPanel();
-      updateMountState(mount, state, components);
+      syncAll();
+
+      if (caesarDial) {
+        caesarDial.value = '0';
+      }
+      if (caesarDialValue) {
+        caesarDialValue.textContent = '0';
+      }
     });
 
     client.socket.on('packet:result', result => {
       const component = activeCipherComponent(components, state.currentPacket?.cipher_type);
-      const feedbackEl = mount.querySelector('[data-submit-feedback]');
+      const submitFeedback = mount.querySelector('[data-submit-feedback]');
       component.setFeedback(result?.message ?? '');
-      if (feedbackEl) feedbackEl.textContent = result?.message ?? '';
-      if (result?.correct) {
-        state.answer = '';
-        const slider = mount.querySelector('[data-spectrum-slider]');
-        const answerInput = mount.querySelector('[data-cipher-answer]');
-        if (slider) slider.value = '0';
-        if (answerInput) answerInput.value = '';
-        if (feedbackEl) feedbackEl.textContent = 'Correct! Waiting for next packet…';
+      if (submitFeedback) {
+        submitFeedback.textContent = result?.message ?? '';
       }
       updateMountState(mount, state, components);
     });
 
     client.socket.on('game:started', () => {
       state.status = 'active';
+      state.endResult = '';
+      if (endingPanel) {
+        endingPanel.hidden = true;
+        endingPanel.textContent = '';
+        endingPanel.dataset.result = '';
+      }
       updateMountState(mount, state, components);
     });
 
@@ -230,21 +320,25 @@ export function bootFieldAgentController(root = globalThis.document) {
 
     client.socket.on('game:ended', payload => {
       state.status = 'ended';
-      activeCipherComponent(components, state.currentPacket?.cipher_type).setFeedback(
-        `Winner: ${payload?.winnerTeam ?? 'unknown'}`,
-      );
+      const winnerTeam = payload?.winnerTeam ?? null;
+      const won = Boolean(state.player?.team) && winnerTeam === state.player.team;
+      state.endResult = won ? 'win' : 'lose';
+      state.currentPacket = null;
+      renderEndingPanel(endingPanel, state.player, winnerTeam);
       updateMountState(mount, state, components);
+      syncAll();
     });
 
     client.socket.on('game:reset', () => {
       state.currentPacket = null;
       state.answer = '';
-      const slider = mount.querySelector('[data-spectrum-slider]');
-      const answerInput = mount.querySelector('[data-cipher-answer]');
-      const feedbackEl = mount.querySelector('[data-submit-feedback]');
-      if (slider) slider.value = '0';
-      if (answerInput) answerInput.value = '';
-      if (feedbackEl) feedbackEl.textContent = '';
+      state.endResult = '';
+      resetInputs();
+      if (endingPanel) {
+        endingPanel.hidden = true;
+        endingPanel.textContent = '';
+        endingPanel.dataset.result = '';
+      }
       syncAll();
       updateMountState(mount, state, components);
     });
@@ -257,6 +351,7 @@ export function bootFieldAgentController(root = globalThis.document) {
     state,
     components,
     tuneSpectrum,
+    setCaesarShift,
     setAnswer,
     submitAnswer,
   };

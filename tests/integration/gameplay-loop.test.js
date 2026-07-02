@@ -54,7 +54,7 @@ async function connectClient(port) {
 }
 
 async function disconnectClient(socket) {
-  if (!socket.connected) return;
+  if (!socket?.connected) return;
   const disconnected = new Promise(resolve => socket.once('disconnect', resolve));
   socket.disconnect();
   await disconnected;
@@ -80,7 +80,6 @@ async function createGameLoopHarness() {
   const { port } = app.address();
 
   return {
-    app,
     ioServer,
     state,
     playersByToken,
@@ -107,7 +106,7 @@ async function registerFieldAgent(socket, nickname, team) {
   return { player: sync.player, packet };
 }
 
-test('correct packet submission emits fragment, progress, and next packet assignment', async () => {
+test('submission sends captain candidate and only approved+correct reviews progress the game', async () => {
   const harness = await createGameLoopHarness();
   let captainSocket;
   let agentSocket;
@@ -127,35 +126,50 @@ test('correct packet submission emits fragment, progress, and next packet assign
     assert.equal(packet.team, 'Alpha');
     assert.equal(harness.state.activePackets.has(packet.id), true);
 
-    const fragmentPromise = waitForEvent(captainSocket, 'fragment:new');
-    const progressPromiseAgent = waitForEvent(agentSocket, 'team:progress_update');
-    const progressPromiseCaptain = waitForEvent(captainSocket, 'team:progress_update');
+    const candidatePromise = waitForEvent(captainSocket, 'fragment:candidate');
     const resultPromise = waitForEvent(agentSocket, 'packet:result');
     const nextPacketPromise = waitForEvent(agentSocket, 'packet:assigned');
 
     agentSocket.emit('packet:submit', { packetId: packet.id, answer: packet.plaintext });
 
     const result = await resultPromise;
-    const fragment = await fragmentPromise;
-    const progressAgent = await progressPromiseAgent;
-    const progressCaptain = await progressPromiseCaptain;
+    const candidate = await candidatePromise;
     const nextPacket = await nextPacketPromise;
 
     assert.deepEqual(result, {
+      accepted: true,
       correct: true,
       packetId: packet.id,
-      message: 'Correct submission.',
+      message: 'Envío recibido. El capitán lo revisará.',
     });
     assert.equal(harness.state.activePackets.has(packet.id), false);
     assert.equal(nextPacket.playerId, agentPlayer.id);
     assert.equal(nextPacket.team, 'Alpha');
-    assert.equal(nextPacket.id !== packet.id, true);
+    assert.notEqual(nextPacket.id, packet.id);
     assert.equal(harness.state.activePackets.has(nextPacket.id), true);
-    assert.equal(fragment.word, packet.plaintext);
-    assert.equal(fragment.agentNickname, 'Nova');
-    assert.equal(fragment.agent, 'Nova');
-    assert.equal(fragment.fragmentId.length > 0, true);
-    assert.equal(typeof fragment.timestamp, 'number');
+
+    assert.equal(candidate.submittedText, packet.plaintext.toUpperCase());
+    assert.equal(candidate.agentNickname, 'Nova');
+    assert.equal(candidate.correct, true);
+    assert.equal(candidate.fragmentId.length > 0, true);
+
+    assert.equal(harness.state.teams.Alpha.brute_force_progress, 0);
+
+    const progressPromiseAgent = waitForEvent(agentSocket, 'team:progress_update');
+    const progressPromiseCaptain = waitForEvent(captainSocket, 'team:progress_update');
+    const reviewResultPromise = waitForEvent(captainSocket, 'captain:review_result');
+    captainSocket.emit('captain:review_fragment', {
+      fragmentId: candidate.fragmentId,
+      decision: 'approve',
+    });
+
+    const reviewResult = await reviewResultPromise;
+    const progressAgent = await progressPromiseAgent;
+    const progressCaptain = await progressPromiseCaptain;
+
+    assert.equal(reviewResult.accepted, true);
+    assert.equal(reviewResult.correct, true);
+    assert.equal(reviewResult.progressed, true);
     assert.deepEqual(progressAgent, {
       teamId: 'Alpha',
       progress: 50,
@@ -176,41 +190,35 @@ test('paused submit is rejected and packet remains active until resumed', async 
     agentSocket = await connectClient(harness.port);
     const { player: agentPlayer, packet } = await registerFieldAgent(agentSocket, 'Nova', 'Alpha');
 
-    // pause the game
     harness.state.status = 'paused';
 
     let replacementPacket = null;
-    let sawFragmentNew = false;
+    let sawCandidate = false;
     let sawTeamProgress = false;
     let sawTeamLevelUp = false;
     let sawGameEnded = false;
     agentSocket.on('packet:assigned', nextPacket => {
       replacementPacket = nextPacket;
     });
-    agentSocket.on('fragment:new', () => { sawFragmentNew = true; });
+    agentSocket.on('fragment:candidate', () => { sawCandidate = true; });
     agentSocket.on('team:progress_update', () => { sawTeamProgress = true; });
     agentSocket.on('team:level_up', () => { sawTeamLevelUp = true; });
     agentSocket.on('game:ended', () => { sawGameEnded = true; });
 
-    // attempt to submit while paused
     const resultPromise = waitForEvent(agentSocket, 'packet:result');
     agentSocket.emit('packet:submit', { packetId: packet.id, answer: packet.plaintext });
 
     const result = await resultPromise;
     await new Promise(resolve => setTimeout(resolve, 100));
 
-    // submission should be rejected and packet should remain active
     assert.equal(result.correct, false);
     assert.equal(harness.state.activePackets.has(packet.id), true);
     assert.equal(replacementPacket, null);
+    assert.equal(sawCandidate, false);
+    assert.equal(sawTeamProgress, false);
+    assert.equal(sawTeamLevelUp, false);
+    assert.equal(sawGameEnded, false);
 
-        // no side-effect events should have been emitted while paused
-        assert.equal(sawFragmentNew, false);
-        assert.equal(sawTeamProgress, false);
-        assert.equal(sawTeamLevelUp, false);
-        assert.equal(sawGameEnded, false);
-
-    // resume the game and submit again — it should now process normally
     harness.state.status = 'active';
 
     const result2Promise = waitForEvent(agentSocket, 'packet:result');
@@ -224,7 +232,7 @@ test('paused submit is rejected and packet remains active until resumed', async 
     assert.equal(harness.state.activePackets.has(packet.id), false);
     assert.equal(nextPacket.playerId, agentPlayer.id);
     assert.equal(nextPacket.team, 'Alpha');
-    assert.equal(nextPacket.id !== packet.id, true);
+    assert.notEqual(nextPacket.id, packet.id);
     assert.equal(harness.state.activePackets.has(nextPacket.id), true);
   } finally {
     await disconnectClient(agentSocket);
@@ -232,32 +240,48 @@ test('paused submit is rejected and packet remains active until resumed', async 
   }
 });
 
-test('incorrect packet submission keeps the packet active', async () => {
+test('incorrect submissions are cleared and reviewed by captain without progress', async () => {
   const harness = await createGameLoopHarness();
+  let captainSocket;
   let agentSocket;
   try {
+    captainSocket = await connectClient(harness.port);
+    const captainPlayer = await registerPlayer(captainSocket, 'Cap', 'Alpha');
+    harness.playersByToken.get(captainPlayer.token).role = 'captain';
+    const captainReconnectPromise = waitForEvent(captainSocket, 'game:state_sync');
+    captainSocket.emit('player:reconnect', { token: captainPlayer.token });
+    await captainReconnectPromise;
+
     agentSocket = await connectClient(harness.port);
-    const agentPlayer = await registerPlayer(agentSocket, 'Nova', 'Alpha');
+    const { packet } = await registerFieldAgent(agentSocket, 'Nova', 'Alpha');
 
-    const packet = createPacketFactory({ words: ['payload'] }).nextPacket({
-      team: 'Alpha',
-      playerId: agentPlayer.id,
-      cipherType: 'caesar',
-    });
-    harness.state.activePackets.set(packet.id, packet);
-
+    const candidatePromise = waitForEvent(captainSocket, 'fragment:candidate');
     const resultPromise = waitForEvent(agentSocket, 'packet:result');
-    agentSocket.emit('packet:submit', { packetId: packet.id, answer: 'wrong' });
+    const nextPacketPromise = waitForEvent(agentSocket, 'packet:assigned');
+    agentSocket.emit('packet:submit', { packetId: packet.id, answer: 'incorrecto' });
 
     const result = await resultPromise;
+    const candidate = await candidatePromise;
+    const nextPacket = await nextPacketPromise;
 
-    assert.deepEqual(result, {
-      correct: false,
-      packetId: packet.id,
-      message: 'Incorrect submission.',
+    assert.equal(result.accepted, true);
+    assert.equal(result.correct, false);
+    assert.equal(harness.state.activePackets.has(packet.id), false);
+    assert.ok(nextPacket);
+
+    const reviewResultPromise = waitForEvent(captainSocket, 'captain:review_result');
+    captainSocket.emit('captain:review_fragment', {
+      fragmentId: candidate.fragmentId,
+      decision: 'approve',
     });
-    assert.equal(harness.state.activePackets.has(packet.id), true);
+    const review = await reviewResultPromise;
+
+    assert.equal(review.accepted, true);
+    assert.equal(review.correct, false);
+    assert.equal(review.progressed, false);
+    assert.equal(harness.state.teams.Alpha.brute_force_progress, 0);
   } finally {
+    await disconnectClient(captainSocket);
     await disconnectClient(agentSocket);
     await harness.close();
   }

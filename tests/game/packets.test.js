@@ -3,6 +3,7 @@ import test from 'node:test';
 
 import { createPacketFactory } from '../../game/packets.js';
 import { encodeAtbash, encodeCaesar, encodeVigenere } from '../../game/cipher.js';
+import { WORD_DICTIONARY_TERMS } from '../../db/seed.js';
 
 const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -37,8 +38,18 @@ test('packet contract and caesar cipher', () => {
 
   assert.ok(packet);
   assert.equal(packet.cipher_type, 'caesar');
-  assert.equal(packet.cipher_key, '5');
-  assert.equal(packet.ciphertext, encodeCaesar('HOLA', 5));
+  assert.match(packet.cipher_key, /^(?:[0-9]|1[0-9]|2[0-5])$/);
+  assert.equal(packet.ciphertext, encodeCaesar('HOLA', Number(packet.cipher_key)));
+});
+
+test('caesar shifts vary across sequential packets', () => {
+  const factory = createPacketFactory({ words: ['UNO', 'DOS', 'TRES'] });
+  const first = factory.nextPacket({ team: 'Alpha', playerId: 'p3', cipherType: 'caesar' });
+  const second = factory.nextPacket({ team: 'Alpha', playerId: 'p3', cipherType: 'caesar' });
+
+  assert.ok(first);
+  assert.ok(second);
+  assert.notEqual(first.cipher_key, second.cipher_key);
 });
 
 test('invalid cipherType throws and does not consume queue', () => {
@@ -49,4 +60,9 @@ test('invalid cipherType throws and does not consume queue', () => {
   const next = factory.nextPacket({ team: 'Z', playerId: 'p2', cipherType: 'caesar' });
   assert.ok(next);
   assert.equal(next.plaintext, 'first');
+});
+
+test('dictionary includes at least 100 Spanish codewords', () => {
+  const spanishWords = WORD_DICTIONARY_TERMS.filter(term => term.category === 'spanish');
+  assert.ok(spanishWords.length >= 100);
 });

@@ -7,7 +7,7 @@ export function createBruteForceBar(container, { maxLines = 6 } = {}) {
     teamId: null,
     progress: 0,
     level: 1,
-    lines: ['[.] awaiting telemetry'],
+    lines: ['[.] esperando telemetría'],
   };
 
   function render() {
@@ -20,9 +20,9 @@ export function createBruteForceBar(container, { maxLines = 6 } = {}) {
     container.dataset.component = 'brute-force-bar';
     container.dataset.progress = String(state.progress);
     container.textContent = [
-      `Attack monitor ${state.teamId ?? 'team unknown'}`,
+      `Monitor de ataque ${state.teamId ?? 'equipo desconocido'}`,
       `[${bar}] ${state.progress}%`,
-      `Level ${state.level}`,
+      `Nivel ${state.level}`,
       ...state.lines,
     ].join('\n');
   }
@@ -39,13 +39,13 @@ export function createBruteForceBar(container, { maxLines = 6 } = {}) {
       state.teamId = teamId ?? state.teamId;
       state.progress = clamp(Number(progress) || 0, 0, 100);
       state.level = Number(level) || state.level;
-      pushLine(`[>] ${state.teamId ?? 'team'} at ${state.progress}%`);
+      pushLine(`[>] ${state.teamId ?? 'equipo'} al ${state.progress}%`);
     },
     pushLine,
     reset(level = 1) {
       state.progress = 0;
       state.level = level;
-      pushLine('[*] level reset');
+      pushLine('[*] reinicio de nivel');
     },
     getState() {
       return {

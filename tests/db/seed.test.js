@@ -18,7 +18,7 @@ test('seedDictionary inserts >=200 unique words and validates categories, idempo
   // categories should only be from the allowed set and all required present
   const rows = db.prepare('SELECT DISTINCT category FROM word_dictionary').all();
   const categories = rows.map(r => r.category).sort();
-  const allowed = ['credential', 'command', 'network', 'system'];
+  const allowed = ['credential', 'command', 'network', 'system', 'spanish'];
   for (const c of categories) {
     assert.ok(allowed.includes(c), `unexpected category: ${c}`);
   }

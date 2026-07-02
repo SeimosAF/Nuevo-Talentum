@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="es">
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -10,21 +10,21 @@
     <main class="app-shell app-shell--home">
       <section class="hero card">
         <p class="eyebrow">Nuevo Talentum</p>
-        <h1>Join the game</h1>
-        <p>Mobile game shells — enter your details to connect.</p>
+        <h1>Únete a la partida</h1>
+        <p>Cliente móvil del juego: introduce tus datos para conectarte.</p>
       </section>
 
       <form class="stack card" id="join-form" autocomplete="off">
-        <label for="nickname">Nickname</label>
-        <input id="nickname" class="input" type="text" placeholder="Your codename" maxlength="24" required>
+        <label for="nickname">Alias</label>
+        <input id="nickname" class="input" type="text" placeholder="Tu nombre en clave" maxlength="24" required>
 
         <fieldset>
-          <legend>Team</legend>
+          <legend>Equipo</legend>
           <label><input type="radio" name="team" value="Alpha" checked> Alpha</label>
           <label><input type="radio" name="team" value="Omega"> Omega</label>
         </fieldset>
 
-        <button type="submit" class="card card-link">Join</button>
+        <button type="submit" class="card card-link">Entrar</button>
         <p id="join-status" aria-live="polite"></p>
       </form>
     </main>
@@ -32,7 +32,7 @@
     <script type="module">
       import { setStoredToken, getStoredToken } from '/js/socket-client.js';
 
-      // If already registered, go straight to field-agent
+      // Si el jugador ya está registrado, redirige directamente al agente de campo.
       if (getStoredToken()) {
         window.location.replace('/field-agent');
       }
@@ -44,9 +44,9 @@
         e.preventDefault();
         const nickname = document.getElementById('nickname').value.trim();
         const team = form.querySelector('input[name="team"]:checked')?.value ?? 'Alpha';
-        if (!nickname) { status.textContent = 'Please enter a nickname.'; return; }
+        if (!nickname) { status.textContent = 'Introduce un alias.'; return; }
 
-        status.textContent = 'Connecting…';
+        status.textContent = 'Conectando…';
         const socket = io(window.location.origin, { autoConnect: false, reconnection: false });
 
         socket.on('connect', () => {
@@ -59,13 +59,13 @@
             setStoredToken(token);
             window.location.replace('/field-agent');
           } else {
-            status.textContent = 'Registration failed — try again.';
+            status.textContent = 'No se pudo completar el registro. Inténtalo de nuevo.';
             socket.disconnect();
           }
         });
 
         socket.on('connect_error', () => {
-          status.textContent = 'Cannot reach server. Is it running?';
+          status.textContent = 'No se puede conectar con el servidor. ¿Está en marcha?';
         });
 
         socket.connect();

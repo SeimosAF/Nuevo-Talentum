@@ -5,10 +5,10 @@ import { createServer } from '../../server.js';
 
 const routes = ['/', '/field-agent', '/captain', '/admin'];
 const routeMarkers = {
-  '/': 'Mobile game shells',
-  '/field-agent': 'Mission console',
-  '/captain': 'Squad control',
-  '/admin': 'Operations panel'
+  '/': 'Cliente móvil del juego',
+  '/field-agent': 'Consola de misión',
+  '/captain': 'Centro de mando',
+  '/admin': 'Panel de operaciones'
 };
 
 test('shell routes return 200 and include route-specific markers', async () => {
@@ -33,6 +33,10 @@ test('static css assets are served', async () => {
       const res = await fetch(`http://127.0.0.1:${port}${path}`);
       assert.strictEqual(res.status, 200, path);
       assert.match(res.headers.get('content-type') ?? '', /text\/css/, `${path} should be served as CSS`);
+      const text = await res.text();
+      if (path === '/css/base.css') {
+        assert.match(text, /white-space:\s*pre-wrap/i, 'component text should preserve line breaks');
+      }
     }
   } finally {
     await appServer.close();

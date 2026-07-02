@@ -465,3 +465,49 @@ test('admin:start assigns packets to eligible field agents', async () => {
     await harness.close();
   }
 });
+
+test('captain fragment submission is acknowledged and admin snapshots omit player tokens', async () => {
+  const harness = await createAdminHarness();
+  let adminSocket;
+  let captainSocket;
+  let agentSocket;
+
+  try {
+    harness.state.status = 'active';
+    adminSocket = await connectClient(harness.port);
+    captainSocket = await connectClient(harness.port);
+    agentSocket = await connectClient(harness.port);
+    await authenticateAdmin(adminSocket);
+
+    const captain = await registerPlayer(captainSocket, 'Alpha Captain', 'Alpha');
+    const alphaAgent = await registerPlayer(agentSocket, 'Alpha Agent', 'Alpha');
+    await assignCaptain(adminSocket, captainSocket, captain.id, 'Alpha');
+
+    const packetPromise = waitForEvent(agentSocket, 'packet:assigned');
+    agentSocket.emit('player:reconnect', { token: alphaAgent.token });
+    const packet = await packetPromise;
+
+    const fragmentPromise = waitForEvent(captainSocket, 'fragment:candidate');
+    const solvedPromise = waitForEvent(agentSocket, 'packet:result');
+    agentSocket.emit('packet:submit', { packetId: packet.id, answer: packet.plaintext });
+    await solvedPromise;
+    const fragment = await fragmentPromise;
+
+    const ackPromise = waitForEvent(captainSocket, 'captain:review_result');
+    const adminStatePromise = waitForEvent(adminSocket, 'admin:state_update');
+    captainSocket.emit('captain:review_fragment', {
+      fragmentId: fragment.fragmentId,
+      decision: 'approve',
+    });
+    const [ack, adminState] = await Promise.all([ackPromise, adminStatePromise]);
+
+    assert.equal(ack.fragmentId, fragment.fragmentId);
+    assert.equal(ack.accepted, true);
+    assert.equal(adminState.players.some(player => Object.prototype.hasOwnProperty.call(player, 'token')), false);
+  } finally {
+    await disconnectClient(agentSocket);
+    await disconnectClient(captainSocket);
+    await disconnectClient(adminSocket);
+    await harness.close();
+  }
+});

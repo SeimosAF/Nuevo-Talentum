@@ -56,6 +56,43 @@ function normalizePlayer(player) {
   };
 }
 
+function serializeState(state) {
+  const teams = Object.fromEntries(
+    Object.entries(state.teams ?? {}).map(([teamId, team]) => [
+      teamId,
+      {
+        level: team.level,
+        solves: team.solves,
+        brute_force_progress: team.brute_force_progress,
+        servers_defeated: team.servers_defeated,
+      },
+    ]),
+  );
+
+  return {
+    status: state.status,
+    ended: Boolean(state.ended),
+    thresholds: { ...(state.thresholds ?? {}) },
+    teams,
+  };
+}
+
+function logEvent(logger, level, event, data) {
+  if (!logger || typeof logger[level] !== 'function') {
+    return null;
+  }
+
+  return logger[level](event, data);
+}
+
+function teamCandidateStore(candidatesByTeam, teamId) {
+  if (!candidatesByTeam.has(teamId)) {
+    candidatesByTeam.set(teamId, new Map());
+  }
+
+  return candidatesByTeam.get(teamId);
+}
+
 function emitAdminError(socket, code, message) {
   socket.emit('admin:error', { code, message });
 }
@@ -286,13 +323,46 @@ export function registerGameEvents(
     playersByToken = new Map(),
     packetFactory: providedPacketFactory,
     adminAuthKey = 'dev-admin',
+    logger = null,
+    getRuntimeInfo = () => null,
   } = {},
 ) {
   const activeSocketsByToken = new Map();
+  const candidatesByTeam = new Map();
   const packetFactory =
     providedPacketFactory ?? createPacketFactory({ words: WORD_DICTIONARY_WORDS });
   const configuredAdminAuthKey =
     typeof adminAuthKey === 'string' && adminAuthKey.trim() ? adminAuthKey : 'dev-admin';
+
+  function buildAdminSnapshot() {
+    return {
+      runtime: getRuntimeInfo?.() ?? null,
+      log: [...(logger?.entries ?? [])],
+      state: serializeState(state),
+      players: [...playersByToken.values()]
+        .map(player => {
+          const activeSocket = getConnectedPlayerSocket(activeSocketsByToken, player);
+          return {
+            id: player.id,
+            nickname: player.nickname,
+            team: player.team,
+            role: player.role ?? 'field_agent',
+            connected: Boolean(activeSocket?.connected),
+          };
+        })
+        .sort((left, right) => `${left.team}:${left.nickname}`.localeCompare(`${right.team}:${right.nickname}`)),
+    };
+  }
+
+  function emitAdminState() {
+    const snapshot = buildAdminSnapshot();
+    for (const adminSocket of io.sockets.sockets.values()) {
+      if (adminSocket.data.adminAuthorized) {
+        adminSocket.emit('admin:state_update', snapshot);
+      }
+    }
+    return snapshot;
+  }
 
   function claimOwnership(token, socket) {
     const previousSocket = activeSocketsByToken.get(token);
@@ -312,6 +382,24 @@ export function registerGameEvents(
   }
 
   io.on('connection', socket => {
+    emitAdminState();
+
+    socket.on('disconnect', reason => {
+      const player = socket.data.playerToken ? playersByToken.get(socket.data.playerToken) : null;
+      if (player) {
+        logEvent(logger, 'info', 'player.disconnected', {
+          playerId: player.id,
+          nickname: player.nickname,
+          team: player.team,
+          reason,
+        });
+      } else if (socket.data.adminAuthorized) {
+        logEvent(logger, 'info', 'admin.disconnected', { reason });
+      }
+
+      emitAdminState();
+    });
+
     socket.on('player:register', payload => {
       const token = randomUUID();
       const player = normalizePlayer({
@@ -330,6 +418,12 @@ export function registerGameEvents(
       if (state.status === 'active') {
         assignPacketToPlayer(socket, state, player, packetFactory);
       }
+      logEvent(logger, 'info', 'player.registered', {
+        playerId: player.id,
+        nickname: player.nickname,
+        team: player.team,
+      });
+      emitAdminState();
     });
 
     socket.on('player:reconnect', payload => {
@@ -338,6 +432,8 @@ export function registerGameEvents(
 
       if (!player) {
         syncPlayer(socket, state, null);
+        logEvent(logger, 'warn', 'player.reconnect_missing', { token });
+        emitAdminState();
         return;
       }
 
@@ -348,18 +444,27 @@ export function registerGameEvents(
       if (state.status === 'active') {
         assignPacketToPlayer(socket, state, normalizePlayer(player), packetFactory);
       }
+      logEvent(logger, 'info', 'player.reconnected', {
+        playerId: player.id,
+        nickname: player.nickname,
+        team: player.team,
+      });
+      emitAdminState();
     });
 
     socket.on('admin:authenticate', payload => {
       const key = isPlainObject(payload) && typeof payload.key === 'string' ? payload.key : null;
 
       if (key !== configuredAdminAuthKey) {
+        logEvent(logger, 'warn', 'admin.authentication_failed', {});
         emitAdminError(socket, 'UNAUTHORIZED', 'Admin authentication required.');
         return;
       }
 
       socket.data.adminAuthorized = true;
       socket.emit('admin:authenticated', { authorized: true });
+      logEvent(logger, 'info', 'admin.authenticated', {});
+      socket.emit('admin:state_update', buildAdminSnapshot());
     });
 
     socket.on('packet:submit', payload => {
@@ -371,74 +476,200 @@ export function registerGameEvents(
 
       if (state.status !== 'active') {
         socket.emit('packet:result', {
+          accepted: false,
           correct: false,
-          packetId,
-          message: 'Game is not active.',
+          packetId: packetId ?? null,
+          message: 'La partida no está activa.',
         });
         return;
       }
 
-      const isCorrect =
-        Boolean(player && packet) &&
-        packet.playerId === player.id &&
-        normalizeAnswer(packet.plaintext) === answer;
-
-      if (!isCorrect) {
+      if (!player || !packet || packet.playerId !== player.id) {
         socket.emit('packet:result', {
+          accepted: false,
           correct: false,
-          packetId,
-          message: 'Incorrect submission.',
+          packetId: packetId ?? null,
+          message: 'Paquete no disponible para este agente.',
         });
         return;
       }
 
-      packet.status = 'solved';
-      packet.solved_at = new Date().toISOString();
+      const isCorrect = normalizeAnswer(packet.plaintext) === answer;
+
+      packet.status = 'submitted';
+      packet.submitted_at = new Date().toISOString();
       removeActivePacket(state, packet.id);
 
       socket.emit('packet:result', {
-        correct: true,
+        accepted: true,
+        correct: isCorrect,
         packetId: packet.id,
-        message: 'Correct submission.',
+        message: 'Envío recibido. El capitán lo revisará.',
       });
 
-      const fragment = {
-        word: packet.plaintext,
-        agentNickname: player.nickname,
-        agent: player.nickname,
+      const candidate = {
         fragmentId: randomUUID(),
+        packetId: packet.id,
+        teamId: packet.team,
+        agentId: player.id,
+        agentNickname: player.nickname,
+        submittedText: answer,
+        expectedText: normalizeAnswer(packet.plaintext),
+        correct: isCorrect,
+        decision: null,
+        reviewed: false,
         timestamp: Date.now(),
       };
 
-      io.to(captainRoom(packet.team)).emit('fragment:new', fragment);
-
-      const { levelUp, ended } = applyFragment(state, packet.team);
-      const team = state.teams[packet.team];
-
-      io.emit('team:progress_update', {
-              teamId: packet.team,
-        progress: team.brute_force_progress,
-        level: team.level,
+      teamCandidateStore(candidatesByTeam, packet.team).set(candidate.fragmentId, candidate);
+      io.to(captainRoom(packet.team)).emit('fragment:candidate', {
+        fragmentId: candidate.fragmentId,
+        packetId: candidate.packetId,
+        teamId: candidate.teamId,
+        agentNickname: candidate.agentNickname,
+        submittedText: candidate.submittedText,
+        correct: candidate.correct,
+        timestamp: candidate.timestamp,
       });
 
-      if (levelUp) {
-        io.emit('team:level_up', {
-                teamId: packet.team,
-          newLevel: team.level,
-          cipherType: cipherForTeam(team.level),
-        });
-      }
-
-      if (ended) {
-        io.emit('game:ended', {
-                winnerTeam: packet.team,
-        });
-        return;
-      }
+      logEvent(logger, 'info', 'packet.submitted', {
+        packetId: packet.id,
+        playerId: player.id,
+        teamId: packet.team,
+        correct: isCorrect,
+      });
 
       if (state.status === 'active') {
         assignPacketToPlayer(socket, state, player, packetFactory);
       }
+      emitAdminState();
+    });
+
+    socket.on('captain:review_fragment', payload => {
+      const token = socket.data.playerToken;
+      const player = token ? playersByToken.get(token) : null;
+      const fragmentId = payload?.fragmentId;
+      const decision = payload?.decision === 'approve' || payload?.decision === 'reject'
+        ? payload.decision
+        : null;
+
+      if (!player || player.role !== 'captain') {
+        socket.emit('captain:review_result', {
+          accepted: false,
+          fragmentId: fragmentId ?? null,
+          message: 'Solo el capitán puede revisar envíos.',
+        });
+        return;
+      }
+
+      if (!decision) {
+        socket.emit('captain:review_result', {
+          accepted: false,
+          fragmentId: fragmentId ?? null,
+          message: 'Decisión inválida.',
+        });
+        return;
+      }
+
+      const candidates = teamCandidateStore(candidatesByTeam, player.team);
+      const candidate = typeof fragmentId === 'string' ? candidates.get(fragmentId) ?? null : null;
+
+      if (!candidate) {
+        socket.emit('captain:review_result', {
+          accepted: false,
+          fragmentId: fragmentId ?? null,
+          message: 'Envío no encontrado.',
+        });
+        return;
+      }
+
+      if (candidate.reviewed) {
+        socket.emit('captain:review_result', {
+          accepted: false,
+          fragmentId,
+          message: 'Envío ya revisado.',
+        });
+        return;
+      }
+
+      candidate.reviewed = true;
+      candidate.decision = decision;
+      candidate.reviewedBy = player.id;
+      candidate.reviewedAt = Date.now();
+
+      let progressed = false;
+      let ended = false;
+      let levelUp = false;
+
+      if (decision === 'approve' && candidate.correct && state.status === 'active') {
+        const result = applyFragment(state, player.team);
+        progressed = true;
+        levelUp = result.levelUp;
+        ended = result.ended;
+
+        const team = state.teams[player.team];
+        io.emit('team:progress_update', {
+          teamId: player.team,
+          progress: team.brute_force_progress,
+          level: team.level,
+        });
+
+        if (levelUp) {
+          io.emit('team:level_up', {
+            teamId: player.team,
+            newLevel: team.level,
+            cipherType: cipherForTeam(team.level),
+          });
+          logEvent(logger, 'info', 'team.level_up', {
+            teamId: player.team,
+            level: team.level,
+          });
+        }
+
+        if (ended) {
+          if (state.activePackets instanceof Map) {
+            state.activePackets.clear();
+          }
+          io.emit('game:ended', {
+            winnerTeam: player.team,
+          });
+          logEvent(logger, 'info', 'game.ended', {
+            winnerTeam: player.team,
+          });
+        }
+      }
+
+      io.to(captainRoom(player.team)).emit('fragment:reviewed', {
+        fragmentId: candidate.fragmentId,
+        teamId: player.team,
+        decision,
+        correct: candidate.correct,
+        progressed,
+      });
+
+      socket.emit('captain:review_result', {
+        accepted: true,
+        fragmentId: candidate.fragmentId,
+        decision,
+        correct: candidate.correct,
+        progressed,
+        message: progressed
+          ? 'Revisión aplicada.'
+          : decision === 'approve'
+            ? 'Aprobado sin progreso (envío incorrecto).'
+            : 'Revisión rechazada.',
+      });
+
+      logEvent(logger, 'info', 'captain.fragment_reviewed', {
+        fragmentId: candidate.fragmentId,
+        teamId: player.team,
+        captainId: player.id,
+        decision,
+        correct: candidate.correct,
+        progressed,
+      });
+
+      emitAdminState();
     });
 
     socket.on('admin:assign_captain', payload => {
@@ -457,7 +688,13 @@ export function registerGameEvents(
 
       if (result.error) {
         emitAdminError(socket, result.error.code, result.error.message);
+        return;
       }
+      logEvent(logger, 'info', 'admin.assign_captain', {
+        playerId: payload?.playerId,
+        teamId: payload?.teamId,
+      });
+      emitAdminState();
     });
 
     socket.on('admin:random_captain', payload => {
@@ -482,6 +719,11 @@ export function registerGameEvents(
 
       const chosenPlayer = eligiblePlayers[Math.floor(Math.random() * eligiblePlayers.length)];
       assignCaptainToPlayer(state, playersByToken, activeSocketsByToken, teamId, chosenPlayer.id, packetFactory);
+      logEvent(logger, 'info', 'admin.random_captain', {
+        playerId: chosenPlayer.id,
+        teamId,
+      });
+      emitAdminState();
     });
 
     socket.on('admin:start', payload => {
@@ -513,6 +755,7 @@ export function registerGameEvents(
       state.status = 'active';
       state.ended = false;
       io.emit('game:started', {});
+      logEvent(logger, 'info', 'game.started', {});
 
       // Immediately assign packets only to connected non-captain field agents so the
       // active game starts pumping packets without waiting for player actions.
@@ -527,6 +770,7 @@ export function registerGameEvents(
           assignPacketToPlayer(connectedSocket, state, player, packetFactory);
         }
       }
+      emitAdminState();
     });
 
     socket.on('admin:pause', payload => {
@@ -541,6 +785,8 @@ export function registerGameEvents(
 
       state.status = 'paused';
       io.emit('game:paused', {});
+      logEvent(logger, 'info', 'game.paused', {});
+      emitAdminState();
     });
 
     socket.on('admin:resume', payload => {
@@ -555,6 +801,8 @@ export function registerGameEvents(
 
       state.status = 'active';
       io.emit('game:resumed', {});
+      logEvent(logger, 'info', 'game.resumed', {});
+      emitAdminState();
     });
 
     socket.on('admin:reset', payload => {
@@ -563,6 +811,9 @@ export function registerGameEvents(
       }
 
       resetGameState(state);
+      for (const fragments of candidatesByTeam.values()) {
+        fragments.clear();
+      }
 
       for (const player of playersByToken.values()) {
         player.role = 'field_agent';
@@ -570,6 +821,8 @@ export function registerGameEvents(
       }
 
       io.emit('game:reset', {});
+      logEvent(logger, 'info', 'game.reset', {});
+      emitAdminState();
     });
 
     socket.on('admin:set_solve_threshold', payload => {
@@ -586,6 +839,8 @@ export function registerGameEvents(
       const value = Number(payload?.value);
 
       setSolveThreshold(state, level, value);
+      logEvent(logger, 'info', 'admin.set_solve_threshold', { level, value });
+      emitAdminState();
     });
   });
 

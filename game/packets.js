@@ -2,17 +2,25 @@ import crypto from 'crypto';
 import { encodeAtbash, encodeCaesar, encodeVigenere } from './cipher.js';
 
 const DEFAULT_KEYS = {
-  caesar: 5,
   vigenere: 'SOLS',
   atbash: null,
 };
 
-function getCipherConfig(cipherType) {
+function hashSeed(text = '') {
+  return [...String(text)].reduce((total, char, index) => total + (char.charCodeAt(0) * (index + 1)), 0);
+}
+
+function isSupportedCipherType(cipherType) {
+  return cipherType === 'caesar' || cipherType === 'vigenere' || cipherType === 'atbash';
+}
+
+function getCipherConfig(cipherType, { caesarShift = 0 } = {}) {
   if (cipherType === 'caesar') {
+    const normalizedShift = ((Number(caesarShift) || 0) % 26 + 26) % 26;
     return {
       // emit cipher_key as string to satisfy text contract while using numeric key for encryption
-      cipher_key: String(DEFAULT_KEYS.caesar),
-      encrypt: (plaintext) => encodeCaesar(plaintext, DEFAULT_KEYS.caesar),
+      cipher_key: String(normalizedShift),
+      encrypt: (plaintext) => encodeCaesar(plaintext, normalizedShift),
     };
   }
 
@@ -52,6 +60,8 @@ export function removeActivePacket(state, packetId) {
 
 export function createPacketFactory({ words = [] } = {}) {
   const queuesByTeam = new Map();
+  const packetCountsByTeam = new Map();
+  const lastCaesarShiftByTeam = new Map();
 
   function getQueue(team) {
     if (!queuesByTeam.has(team)) {
@@ -59,6 +69,25 @@ export function createPacketFactory({ words = [] } = {}) {
     }
 
     return queuesByTeam.get(team);
+  }
+
+  function nextTeamPacketCount(team) {
+    const next = (packetCountsByTeam.get(team) ?? 0) + 1;
+    packetCountsByTeam.set(team, next);
+    return next;
+  }
+
+  function deriveCaesarShift({ team, playerId, plaintext, packetCount }) {
+    const seed = hashSeed(`${team}:${playerId}:${plaintext}:${packetCount}`);
+    const previousShift = lastCaesarShiftByTeam.get(team);
+    let shift = seed % 26;
+
+    if (previousShift != null && shift === previousShift) {
+      shift = (shift + 1) % 26;
+    }
+
+    lastCaesarShiftByTeam.set(team, shift);
+    return shift;
   }
 
   return {
@@ -69,14 +98,22 @@ export function createPacketFactory({ words = [] } = {}) {
       const queue = getQueue(team);
 
       // validate cipherType/config before consuming the queue so an invalid cipher does not drop a word
-      const { cipher_key, encrypt } = getCipherConfig(cipherType);
+      if (!isSupportedCipherType(cipherType)) {
+        throw new Error(`Unsupported cipher type: ${cipherType}`);
+      }
 
       // if the queue is empty, return null without attempting to consume
       if (queue.length === 0) {
         return null;
       }
 
+      const packetCount = nextTeamPacketCount(team);
       const plaintext = queue.shift();
+      const { cipher_key, encrypt } = getCipherConfig(cipherType, {
+        caesarShift: cipherType === 'caesar'
+          ? deriveCaesarShift({ team, playerId, plaintext, packetCount })
+          : 0,
+      });
 
       return {
         id: crypto.randomUUID(),

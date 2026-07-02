@@ -60,6 +60,12 @@ function resolvePanels(mount) {
   };
 }
 
+function candidateStateLabel(candidate) {
+  if (!candidate) return 'sin seleccionar';
+  if (!candidate.reviewed) return 'pendiente';
+  return candidate.decision === 'approve' ? 'aprobado' : 'rechazado';
+}
+
 function renderFeedPanel(panel, viewState, selectedId, statusText) {
   if (!panel) {
     return;
@@ -67,49 +73,49 @@ function renderFeedPanel(panel, viewState, selectedId, statusText) {
 
   const fragmentList = panel.querySelector?.('[data-fragment-list]');
   const fragmentStatus = panel.querySelector?.('[data-fragment-status]');
-  
+  const sortedCandidates = [...viewState.fragments].sort((left, right) => right.timestamp - left.timestamp);
+
   if (!fragmentList) {
-    // Fallback for tests that don't have the new structure
-    const fragments = viewState.fragments.length === 0
-      ? ['No fragments yet.']
-      : viewState.fragments.map(fragment => {
-        const used = viewState.usedFragments.has(fragment.fragmentId) ? '✓' : '•';
-        const selected = fragment.fragmentId === selectedId ? ' [selected]' : '';
-        return `${used} ${fragment.word} — ${fragment.agentNickname}${selected}`;
+    const fragments = sortedCandidates.length === 0
+      ? ['Sin envíos para revisar.']
+      : sortedCandidates.map(candidate => {
+        const correctness = candidate.correct ? '✓ correcto' : '✗ incorrecto';
+        const reviewTag = candidate.reviewed ? `[${candidate.decision}]` : '[pendiente]';
+        const selected = candidate.fragmentId === selectedId ? ' [seleccionado]' : '';
+        return `${reviewTag} ${candidate.submittedText} — ${candidate.agentNickname} (${correctness})${selected}`;
       });
 
     panel.textContent = [
-      'Feed',
-      `Status: ${statusText}`,
+      'Revisión',
+      `Estado: ${statusText}`,
       ...fragments,
     ].join('\n');
     return;
   }
 
-  // New interactive rendering
-  if (viewState.fragments.length === 0) {
-    fragmentList.innerHTML = '<p>No fragments yet.</p>';
+  if (sortedCandidates.length === 0) {
+    fragmentList.innerHTML = '<p>Sin envíos para revisar.</p>';
   } else {
-    const fragmentsHTML = viewState.fragments.map(fragment => {
-      const used = viewState.usedFragments.has(fragment.fragmentId) ? '✓' : '•';
-      const selected = fragment.fragmentId === selectedId ? ' [SELECTED]' : '';
-      return `<button type="button" data-select-fragment data-fragment-id="${fragment.fragmentId}">${used} ${fragment.word} — ${fragment.agentNickname}${selected}</button>`;
+    const fragmentsHTML = sortedCandidates.map(candidate => {
+      const correctness = candidate.correct ? '✅ correcto' : '❌ incorrecto';
+      const reviewTag = candidate.reviewed ? `(${candidate.decision === 'approve' ? 'aprobado' : 'rechazado'})` : '(pendiente)';
+      const selected = candidate.fragmentId === selectedId ? ' [SELECCIONADO]' : '';
+      return `<button type="button" data-select-fragment data-fragment-id="${candidate.fragmentId}">${correctness} ${candidate.submittedText} — ${candidate.agentNickname} ${reviewTag}${selected}</button>`;
     }).join('');
     fragmentList.innerHTML = fragmentsHTML;
   }
 
   if (fragmentStatus) {
-    fragmentStatus.textContent = `Status: ${statusText}`;
+    fragmentStatus.textContent = `Estado: ${statusText}`;
   }
 
-  // Update attack panel selected fragment display
   const attackPanel = panel.parentElement?.querySelector?.('[data-tab="attack"]');
   const selectedFragmentEl = attackPanel?.querySelector?.('[data-selected-fragment]');
   if (selectedFragmentEl) {
-    const selectedFragment = viewState.fragments.find(f => f.fragmentId === selectedId);
-    selectedFragmentEl.textContent = selectedFragment
-      ? `Selected: ${selectedFragment.word} — ${selectedFragment.agentNickname}`
-      : 'No fragment selected.';
+    const selectedCandidate = viewState.fragments.find(f => f.fragmentId === selectedId);
+    selectedFragmentEl.textContent = selectedCandidate
+      ? `Seleccionado: ${selectedCandidate.submittedText} — ${selectedCandidate.agentNickname} (${selectedCandidate.correct ? 'correcto' : 'incorrecto'})`
+      : 'Ningún envío seleccionado.';
   }
 }
 
@@ -119,11 +125,11 @@ function renderStatusPanel(panel, viewState) {
   }
 
   const teamLines = Object.entries(viewState.teams).map(([teamId, team]) => (
-    `${teamId}: level ${team.level}, ${team.brute_force_progress}% progress, solves ${team.solves}`
+    `${teamId}: nivel ${team.level}, progreso ${team.brute_force_progress}%, aciertos ${team.solves}`
   ));
 
   panel.textContent = [
-    'Status',
+    'Estado',
     ...teamLines,
   ].join('\n');
 }
@@ -156,6 +162,18 @@ function handleCaptainStateSync(mount, viewState, payload) {
   return true;
 }
 
+function updateEndingPanel(endingPanel, player, winnerTeam) {
+  const won = Boolean(player?.team) && winnerTeam === player.team;
+  if (endingPanel) {
+    endingPanel.hidden = false;
+    endingPanel.dataset.result = won ? 'win' : 'lose';
+    endingPanel.textContent = won
+      ? '¡Victoria! Tu equipo dominó la misión.'
+      : 'Derrota. El otro equipo completó el objetivo final.';
+  }
+  return won ? 'win' : 'lose';
+}
+
 export function bootCaptainController(root = globalThis.document) {
   if (!root?.querySelector) return null;
 
@@ -169,12 +187,12 @@ export function bootCaptainController(root = globalThis.document) {
 
   const state = nextTabState('feed', mount.dataset?.activeTab);
   const panels = resolvePanels(mount);
-  // Render bar into its sub-container so it doesn't wipe the submit button
+  const endingPanel = mount.querySelector?.('[data-ending-screen]');
+  // Render bar into its sub-container so it doesn't wipe the review controls
   const bruteForceContainer = panels.attack?.querySelector?.('[data-brute-force-display]') ?? panels.attack;
   const attackBar = createBruteForceBar(bruteForceContainer);
   const viewState = {
     fragments: [],
-    usedFragments: new Set(),
     selectedFragmentId: null,
     player: null,
     status: 'lobby',
@@ -185,7 +203,12 @@ export function bootCaptainController(root = globalThis.document) {
   };
 
   function syncPanels() {
-    renderFeedPanel(panels.feed, viewState, viewState.selectedFragmentId, mount.dataset.fragmentStatus ?? 'idle');
+    renderFeedPanel(
+      panels.feed,
+      viewState,
+      viewState.selectedFragmentId,
+      mount.dataset.fragmentStatus ?? 'en espera',
+    );
     renderStatusPanel(panels.status, viewState);
     if (viewState.player?.team) {
       const team = viewState.teams[viewState.player.team] ?? { level: 1, brute_force_progress: 0 };
@@ -197,36 +220,41 @@ export function bootCaptainController(root = globalThis.document) {
     }
   }
 
+  function findCandidate(fragmentId) {
+    return viewState.fragments.find(candidate => candidate.fragmentId === fragmentId) ?? null;
+  }
+
   function selectFragment(fragmentId) {
     viewState.selectedFragmentId = fragmentId ?? null;
     mount.dataset.selectedFragmentId = viewState.selectedFragmentId ?? '';
-    mount.dataset.fragmentStatus = 'selected';
+    mount.dataset.fragmentStatus = candidateStateLabel(findCandidate(viewState.selectedFragmentId));
     syncPanels();
-    return viewState.fragments.find(fragment => fragment.fragmentId === fragmentId) ?? null;
+    return findCandidate(fragmentId);
   }
 
-  function submitSelectedFragment() {
-    if (!viewState.selectedFragmentId) {
-      mount.dataset.fragmentStatus = 'missing';
+  function reviewSelectedFragment(decision) {
+    const selected = findCandidate(viewState.selectedFragmentId);
+    if (!selected) {
+      mount.dataset.fragmentStatus = 'sin selección';
       syncPanels();
       return null;
     }
 
-    if (viewState.usedFragments.has(viewState.selectedFragmentId)) {
-      mount.dataset.fragmentStatus = 'blocked';
+    if (selected.reviewed) {
+      mount.dataset.fragmentStatus = 'ya revisado';
       syncPanels();
       return null;
     }
 
-    const payload = { fragmentId: viewState.selectedFragmentId };
-    mount.dataset.fragmentStatus = 'pending';
+    const payload = { fragmentId: selected.fragmentId, decision };
+    mount.dataset.fragmentStatus = `enviando ${decision}`;
     syncPanels();
-    client?.socket?.emit?.('captain:submit_fragment', payload);
+    client?.socket?.emit?.('captain:review_fragment', payload);
     return payload;
   }
 
   mount.dataset.controllerReady = 'true';
-  mount.dataset.fragmentStatus = 'idle';
+  mount.dataset.fragmentStatus = 'en espera';
   applyCaptainTabState(mount, state);
   syncPanels();
 
@@ -240,19 +268,21 @@ export function bootCaptainController(root = globalThis.document) {
     });
   });
 
-  // Wire fragment selection via event delegation on feed panel
   if (panels.feed?.addEventListener) {
-    panels.feed.addEventListener('click', e => {
-      const btn = e.target.closest('[data-select-fragment]');
-      if (!btn) return;
-      selectFragment(btn.dataset.fragmentId);
+    panels.feed.addEventListener('click', event => {
+      const button = event.target.closest('[data-select-fragment]');
+      if (!button) return;
+      selectFragment(button.dataset.fragmentId);
     });
   }
 
-  // Wire submit fragment button
-  const submitFragmentBtn = mount.querySelector('[data-submit-fragment]');
-  submitFragmentBtn?.addEventListener?.('click', () => {
-    submitSelectedFragment();
+  const approveBtn = mount.querySelector('[data-review-approve]');
+  const rejectBtn = mount.querySelector('[data-review-reject]');
+  approveBtn?.addEventListener?.('click', () => {
+    reviewSelectedFragment('approve');
+  });
+  rejectBtn?.addEventListener?.('click', () => {
+    reviewSelectedFragment('reject');
   });
 
   const client = createSocketClient({
@@ -265,9 +295,32 @@ export function bootCaptainController(root = globalThis.document) {
   });
 
   if (client?.socket) {
-    client.socket.on('fragment:new', fragment => {
-      viewState.fragments = [fragment, ...viewState.fragments];
-      mount.dataset.fragmentStatus = 'queued';
+    client.socket.on('fragment:candidate', candidate => {
+      viewState.fragments = [candidate, ...viewState.fragments];
+      mount.dataset.fragmentStatus = 'nuevo envío';
+      syncPanels();
+    });
+
+    client.socket.on('fragment:reviewed', payload => {
+      const candidate = findCandidate(payload?.fragmentId);
+      if (!candidate) return;
+      candidate.reviewed = true;
+      candidate.decision = payload?.decision;
+      mount.dataset.fragmentStatus = candidateStateLabel(candidate);
+      syncPanels();
+    });
+
+    client.socket.on('captain:review_result', payload => {
+      if (payload?.accepted === false) {
+        mount.dataset.fragmentStatus = payload?.message ?? 'bloqueado';
+      } else if (payload?.fragmentId) {
+        const candidate = findCandidate(payload.fragmentId);
+        if (candidate) {
+          candidate.reviewed = true;
+          candidate.decision = payload.decision;
+        }
+        mount.dataset.fragmentStatus = payload?.message ?? candidateStateLabel(candidate);
+      }
       syncPanels();
     });
 
@@ -295,25 +348,21 @@ export function bootCaptainController(root = globalThis.document) {
     });
 
     client.socket.on('game:ended', payload => {
-      mount.dataset.fragmentStatus = `winner:${payload?.winnerTeam ?? 'unknown'}`;
-      syncPanels();
-    });
-
-    client.socket.on('captain:fragment_submitted', payload => {
-      if (payload?.accepted === false) {
-        mount.dataset.fragmentStatus = 'blocked';
-      } else if (payload?.fragmentId) {
-        viewState.usedFragments.add(payload.fragmentId);
-        mount.dataset.fragmentStatus = 'submitted';
-      }
+      mount.dataset.endResult = updateEndingPanel(endingPanel, viewState.player, payload?.winnerTeam ?? null);
+      mount.dataset.fragmentStatus = 'partida finalizada';
       syncPanels();
     });
 
     client.socket.on('game:reset', () => {
       viewState.fragments = [];
-      viewState.usedFragments = new Set();
       viewState.selectedFragmentId = null;
-      mount.dataset.fragmentStatus = 'idle';
+      mount.dataset.fragmentStatus = 'en espera';
+      mount.dataset.endResult = '';
+      if (endingPanel) {
+        endingPanel.hidden = true;
+        endingPanel.dataset.result = '';
+        endingPanel.textContent = '';
+      }
       syncPanels();
     });
   }
@@ -324,7 +373,10 @@ export function bootCaptainController(root = globalThis.document) {
     viewState,
     client,
     selectFragment,
-    submitSelectedFragment,
+    reviewSelectedFragment,
+    submitSelectedFragment() {
+      return reviewSelectedFragment('approve');
+    },
     components: {
       attackBar,
     },

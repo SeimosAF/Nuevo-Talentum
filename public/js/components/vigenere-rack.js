@@ -2,6 +2,16 @@ function normalizeAnswer(answer) {
   return typeof answer === 'string' ? answer.trim() : '';
 }
 
+const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+
+function buildVigenereTable() {
+  return [...ALPHABET].map((rowLetter, rowIndex) => (
+    `${rowLetter} | ${ALPHABET.slice(rowIndex)}${ALPHABET.slice(0, rowIndex)}`
+  )).join('\n');
+}
+
+const VIGENERE_TABLE = buildVigenereTable();
+
 function repeatKeyword(keyword, length) {
   if (!keyword) {
     return ''.padEnd(length, '.');
@@ -19,6 +29,7 @@ export function createVigenereRack(container) {
     packet: null,
     answer: '',
     feedback: '',
+    revealed: false,
   };
 
   function render() {
@@ -26,25 +37,36 @@ export function createVigenereRack(container) {
       return;
     }
 
-    const ciphertext = state.packet?.ciphertext ?? '';
+    const ciphertext = state.revealed
+      ? (state.packet?.ciphertext ?? '')
+      : 'BLOQUEADO HASTA SINTONIZAR';
     const keyword = String(state.packet?.cipher_key ?? '').toUpperCase();
     container.dataset.component = 'vigenere-rack';
     container.textContent = [
-      'Vigenere rack',
-      `Ciphertext: ${ciphertext || 'awaiting packet'}`,
-      `Keyword rack: ${repeatKeyword(keyword, Math.max(ciphertext.length, 1))}`,
-      `Answer: ${state.answer || '...'}`,
-      state.feedback ? `Feedback: ${state.feedback}` : 'Feedback: awaiting submission',
+      'Soporte Vigenère',
+      `Texto cifrado: ${ciphertext || 'esperando paquete'}`,
+      `Regleta de clave: ${repeatKeyword(keyword, Math.max((state.packet?.ciphertext ?? '').length, 1))}`,
+      'Tabla de Vigenère:',
+      VIGENERE_TABLE,
+      `Respuesta: ${state.answer || '...'}`,
+      state.feedback ? `Estado: ${state.feedback}` : 'Estado: esperando envío',
     ].join('\n');
   }
 
   render();
 
   return {
-    setPacket(packet) {
+    setPacket(packet, { revealed = false } = {}) {
+      const previousPacketId = state.packet?.id ?? null;
+      const nextPacketId = packet?.id ?? null;
+      const changedPacket = previousPacketId !== nextPacketId;
+
       state.packet = packet;
-      state.answer = '';
-      state.feedback = '';
+      state.revealed = Boolean(revealed);
+      if (changedPacket) {
+        state.answer = '';
+        state.feedback = '';
+      }
       render();
     },
     setAnswer(answer) {
@@ -56,6 +78,10 @@ export function createVigenereRack(container) {
     },
     setFeedback(feedback) {
       state.feedback = feedback ?? '';
+      render();
+    },
+    setRevealed(revealed) {
+      state.revealed = Boolean(revealed);
       render();
     },
   };

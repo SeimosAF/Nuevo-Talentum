@@ -101,7 +101,7 @@ test('nextTabState switches between captain tabs and falls back safely', () => {
   });
 });
 
-test('bootCaptainController binds tabs and resyncs the stored token', () => {
+test('captain controller receives review candidates and emits approve/reject decisions', () => {
   const originalWindow = globalThis.window;
   const originalStorage = globalThis.localStorage;
   const originalPlayer = globalThis.__NUEVO_TALENTUM_PLAYER__;
@@ -196,11 +196,18 @@ test('bootCaptainController binds tabs and resyncs the stored token', () => {
     );
 
     fakeSocket.emit('game:state_sync', {
-      state: { status: 'lobby' },
+      state: {
+        status: 'active',
+        teams: {
+          Alpha: { level: 1, brute_force_progress: 0, solves: 0 },
+          Omega: { level: 1, brute_force_progress: 0, solves: 0 },
+        },
+      },
       player: {
         id: 'player-1',
         role: 'captain',
         token: 'fresh-token',
+        team: 'Alpha',
       },
     });
 
@@ -209,10 +216,60 @@ test('bootCaptainController binds tabs and resyncs the stored token', () => {
     assert.equal(globalThis.localStorage.getItem('nuevo-talentum:socket-token'), 'fresh-token');
     assert.equal(mount.dataset.playerRole, 'captain');
 
+    fakeSocket.emit('fragment:candidate', {
+      fragmentId: 'fragment-1',
+      submittedText: 'clave',
+      agentNickname: 'Nova',
+      correct: false,
+      timestamp: Date.now(),
+    });
+    assert.match(feedPanel.textContent, /clave/i);
+    assert.match(feedPanel.textContent, /incorrecto/i);
+
+    fakeSocket.emit('team:progress_update', {
+      teamId: 'Alpha',
+      progress: 50,
+      level: 1,
+    });
+    assert.match(attackPanel.textContent, /50%/);
+    assert.match(statusPanel.textContent, /nivel/i);
+
+    result.selectFragment('fragment-1');
+    result.reviewSelectedFragment('reject');
+    assert.deepEqual(fakeSocket.emitted.at(-1), {
+      event: 'captain:review_fragment',
+      payload: { fragmentId: 'fragment-1', decision: 'reject' },
+    });
+
+    fakeSocket.emit('captain:review_result', {
+      accepted: true,
+      fragmentId: 'fragment-1',
+      decision: 'reject',
+      message: 'Revisión rechazada.',
+    });
+    assert.match(mount.dataset.fragmentStatus, /rechazada|review/i);
+
+    fakeSocket.emit('fragment:candidate', {
+      fragmentId: 'fragment-2',
+      submittedText: 'llave',
+      agentNickname: 'Luna',
+      correct: true,
+      timestamp: Date.now(),
+    });
+    result.selectFragment('fragment-2');
+    result.submitSelectedFragment();
+    assert.deepEqual(fakeSocket.emitted.at(-1), {
+      event: 'captain:review_fragment',
+      payload: { fragmentId: 'fragment-2', decision: 'approve' },
+    });
+
     feedButton.onclick();
     assert.equal(feedButton['aria-pressed'], 'true');
     assert.equal(attackPanel.hidden, true);
     assert.equal(feedPanel.hidden, false);
+
+    fakeSocket.emit('game:ended', { winnerTeam: 'Omega' });
+    assert.equal(mount.dataset.endResult, 'lose');
 
     fakeSocket.disconnect();
     fakeSocket.connect();

@@ -14,18 +14,18 @@ function ipForSeed(seed) {
 
 function hintForPacket(packet) {
   if (!packet) {
-    return 'CIPHER: pending';
+   return 'CIFRADO: pendiente';
   }
 
   if (packet.cipher_type === 'caesar') {
-    return `CIPHER: CAESAR | SHIFT: +${packet.cipher_key ?? '0'}`;
+   return 'CIFRADO: CÉSAR | DESPLAZAMIENTO: OCULTO';
   }
 
   if (packet.cipher_type === 'vigenere') {
-    return `CIPHER: VIGENERE | KEY: ${packet.cipher_key ?? 'UNKNOWN'}`;
+   return `CIFRADO: VIGENÈRE | CLAVE: ${packet.cipher_key ?? 'DESCONOCIDA'}`;
   }
 
-  return 'CIPHER: ATBASH | MIRROR GRID';
+  return 'CIFRADO: ATBASH | REJILLA ESPEJO';
 }
 
 export function createPacketDisplay(container) {
@@ -36,22 +36,22 @@ export function createPacketDisplay(container) {
 
     if (!packet) {
       container.dataset.component = 'packet-display';
-      container.textContent = 'Packet display\nAwaiting spectrum lock and packet assignment.';
+      container.textContent = 'Vista de paquete\nEsperando sintonía y asignación de paquete.';
       return;
     }
 
     const seed = hashSeed(packet.id ?? packet.ciphertext ?? '');
     const sourceIp = ipForSeed(seed);
     const destinationIp = ipForSeed(seed + 41);
-    const payload = revealed ? packet.ciphertext : 'SIGNAL LOCK REQUIRED';
+    const payload = revealed ? packet.ciphertext : 'CARGA BLOQUEADA HASTA SINTONÍA';
 
     container.dataset.component = 'packet-display';
     container.dataset.revealed = revealed ? 'true' : 'false';
     container.textContent = [
-      'Packet display',
+      'Vista de paquete',
       `SRC ${sourceIp}:${4000 + (seed % 1000)} -> DST ${destinationIp}:${5000 + (seed % 1000)}`,
       'PROTO TCP FLAGS SYN,ACK',
-      `PAYLOAD ${payload}`,
+      `CARGA ${payload}`,
       hintForPacket(packet),
     ].join('\n');
   }

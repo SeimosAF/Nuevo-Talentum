@@ -1,44 +1,49 @@
 <!doctype html>
-<html lang="en">
+<html lang="es">
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-    <title>Captain | Nuevo Talentum</title>
+    <title>Capitán | Nuevo Talentum</title>
     <link rel="stylesheet" href="/css/base.css">
     <link rel="stylesheet" href="/css/captain.css">
   </head>
   <body>
     <main class="app-shell app-shell--captain" data-captain-app data-active-tab="feed">
       <header class="page-header card">
-        <p class="eyebrow">Captain</p>
-        <h1>Squad control</h1>
-        <p>Tabbed shell for feed, attack, and status views.</p>
+        <p class="eyebrow">Capitán</p>
+        <h1>Centro de mando</h1>
+        <p>Revisa intentos de agentes y decide aprobar o rechazar.</p>
       </header>
 
-      <nav class="tabs card" aria-label="Captain sections">
-       <button id="captain-feed-tab" class="tab" type="button" data-tab="feed" aria-pressed="true">Feed</button>
-       <button id="captain-attack-tab" class="tab" type="button" data-tab="attack" aria-pressed="false">Attack</button>
-       <button id="captain-status-tab" class="tab" type="button" data-tab="status" aria-pressed="false">Status</button>
+      <nav class="tabs card" aria-label="Secciones de capitán">
+       <button id="captain-feed-tab" class="tab" type="button" data-tab="feed" aria-pressed="true">Revisión</button>
+       <button id="captain-attack-tab" class="tab" type="button" data-tab="attack" aria-pressed="false">Ataque</button>
+       <button id="captain-status-tab" class="tab" type="button" data-tab="status" aria-pressed="false">Estado</button>
       </nav>
 
       <section id="captain-feed" class="card panel" data-tab-panel data-tab="feed">
-        <h2>Feed</h2>
-        <div data-fragment-list><p>No fragments yet.</p></div>
+        <h2>Revisión</h2>
+        <div data-fragment-list><p>Sin envíos para revisar.</p></div>
         <p data-fragment-status aria-live="polite"></p>
       </section>
 
       <section id="captain-attack" class="card panel" data-tab-panel data-tab="attack" hidden>
-        <h2>Attack</h2>
+        <h2>Ataque</h2>
         <div data-brute-force-display></div>
-        <p data-selected-fragment>No fragment selected.</p>
-        <button type="button" data-submit-fragment>Submit Fragment</button>
+        <p data-selected-fragment>Ningún envío seleccionado.</p>
+        <div class="stack">
+          <button type="button" data-review-approve>Aprobar</button>
+          <button type="button" data-review-reject>Rechazar</button>
+        </div>
         <p data-fragment-submit-status aria-live="polite"></p>
       </section>
 
       <section id="captain-status" class="card panel" data-tab-panel data-tab="status" hidden>
-        <h2>Status</h2>
-        <p>Status placeholder.</p>
+        <h2>Estado</h2>
+        <p>Resumen del progreso por equipo.</p>
       </section>
+
+      <section class="card panel" data-ending-screen hidden aria-live="polite"></section>
     </main>
     <script src="/socket.io/socket.io.js"></script>
     <script type="module" src="/js/captain.js"></script>

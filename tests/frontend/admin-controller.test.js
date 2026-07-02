@@ -128,7 +128,7 @@ test('bootAdminController authenticates with a key and updates the status hook',
     assert.equal(mount.dataset.controllerReady, 'true');
     assert.equal(mount.dataset.adminAuthorized, 'false');
     assert.equal(mount.dataset.adminStatus, 'pending');
-    assert.equal(statusElement.textContent, 'pending');
+    assert.equal(statusElement.textContent, 'pendiente');
 
     assert.deepEqual(
       fakeSocket.emitted.find(entry => entry.event === 'admin:authenticate'),
@@ -140,7 +140,7 @@ test('bootAdminController authenticates with a key and updates the status hook',
 
     fakeSocket.emit('admin:authenticated', { authorized: true });
     assert.equal(mount.dataset.adminAuthorized, 'true');
-    assert.equal(statusElement.textContent, 'authenticated');
+    assert.equal(statusElement.textContent, 'autenticado');
 
     fakeSocket.emit('game:state_sync', {
       state: { status: 'active' },
@@ -148,7 +148,7 @@ test('bootAdminController authenticates with a key and updates the status hook',
     });
 
     // Auth status in header should NOT be overwritten by game state
-    assert.equal(statusElement.textContent, 'authenticated');
+    assert.equal(statusElement.textContent, 'autenticado');
     assert.equal(mount.dataset.adminStatus, 'authenticated');
     assert.equal(redirectedTo, null);
   } finally {
@@ -360,7 +360,7 @@ test('admin state updates render players, controls, and log summaries', () => {
 
     assert.match(playersPanel.textContent, /Alpha One/);
     assert.match(playersPanel.textContent, /captain/i);
-    assert.match(controlsPanel.textContent, /Level 1: 1/);
+    assert.match(controlsPanel.textContent, /Nivel 1: 1/);
     assert.match(logPanel.textContent, /http:\/\/192\.168\.0\.12:3000/);
     assert.match(logPanel.textContent, /player\.registered/);
   } finally {

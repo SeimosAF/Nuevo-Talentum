@@ -1,40 +1,44 @@
 <!doctype html>
-<html lang="en">
+<html lang="es">
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-    <title>Field Agent | Nuevo Talentum</title>
+    <title>Agente de campo | Nuevo Talentum</title>
     <link rel="stylesheet" href="/css/base.css">
     <link rel="stylesheet" href="/css/field-agent.css">
   </head>
   <body>
     <main class="app-shell app-shell--field-agent" data-field-agent-app>
       <header class="page-header card">
-        <p class="eyebrow">Field agent</p>
-        <h1>Mission console</h1>
-        <p>Minimal shell for future gameplay screens.</p>
+        <p class="eyebrow">Agente de campo</p>
+        <h1>Consola de misión</h1>
+        <p>Descifra paquetes, envía respuestas y espera revisión del capitán.</p>
       </header>
 
       <section class="card panel">
-        <h2>Spectrum</h2>
-        <pre data-spectrum-display>Awaiting packet assignment.</pre>
-        <label for="spectrum-slider">Tune spectrum (0–100)</label>
+        <h2>Espectro</h2>
+        <pre data-spectrum-display>Esperando asignación de paquete.</pre>
+        <label for="spectrum-slider">Sintonizar espectro (0–100)</label>
         <input id="spectrum-slider" type="range" min="0" max="100" value="0" data-spectrum-slider>
       </section>
 
       <section class="card panel">
-        <h2>Packet</h2>
-        <pre data-packet-display>Awaiting spectrum lock and packet assignment.</pre>
+        <h2>Paquete</h2>
+        <pre data-packet-display>Esperando sintonía y asignación de paquete.</pre>
       </section>
 
       <section class="card panel">
-        <h2>Decode</h2>
-        <pre data-cipher-display>No cipher active.</pre>
-        <label for="cipher-answer">Your answer</label>
-        <input id="cipher-answer" type="text" placeholder="Decoded plaintext" data-cipher-answer>
-        <button type="button" data-submit-answer>Submit Answer</button>
+        <h2>Descifrado</h2>
+        <pre data-cipher-display>No hay cifrado activo.</pre>
+        <label for="caesar-shift-dial">Dial César (0–25): <span data-caesar-shift-value>0</span></label>
+        <input id="caesar-shift-dial" type="range" min="0" max="25" value="0" data-caesar-shift-dial>
+        <label for="cipher-answer">Tu respuesta</label>
+        <input id="cipher-answer" type="text" placeholder="Texto plano descifrado" data-cipher-answer>
+        <button type="button" data-submit-answer>Enviar respuesta</button>
         <p data-submit-feedback aria-live="polite"></p>
       </section>
+
+      <section class="card panel" data-ending-screen hidden aria-live="polite"></section>
     </main>
     <script src="/socket.io/socket.io.js"></script>
     <script type="module" src="/js/field-agent.js"></script>

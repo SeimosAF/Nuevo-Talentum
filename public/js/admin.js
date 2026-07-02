@@ -1,6 +1,11 @@
 import { createSocketClient, getStoredToken } from './socket-client.js';
 
 const TAB_NAMES = ['players', 'controls', 'log'];
+const STATUS_LABELS = {
+  pending: 'pendiente',
+  authenticated: 'autenticado',
+  unauthorized: 'no autorizado',
+};
 
 function normalizeTab(value) {
   if (typeof value !== 'string') return null;
@@ -43,11 +48,12 @@ function applyAdminTabState(root, state) {
 function applyAdminStatus(root, status) {
   const statusText = typeof status === 'string' && status.trim() ? status.trim() : 'pending';
   const statusElement = root?.querySelector?.('[data-admin-status]');
+  const display = STATUS_LABELS[statusText] ?? statusText;
 
   root.dataset.adminStatus = statusText;
 
   if (statusElement) {
-    statusElement.textContent = statusText;
+    statusElement.textContent = display;
   }
 }
 
@@ -78,27 +84,27 @@ function renderPlayersPanel(panel, snapshot) {
     // Fallback for tests - use textContent rendering
     const players = snapshot.players?.length
       ? snapshot.players.map(player => (
-        `${player.team} | ${player.nickname} | ${player.role} | ${player.connected ? 'online' : 'offline'}`
+        `${player.team} | ${player.nickname} | ${player.role} | ${player.connected ? 'en línea' : 'desconectado'}`
       ))
-      : ['No players connected.'];
+      : ['No hay jugadores conectados.'];
 
     panel.textContent = [
-      'Players',
+      'Jugadores',
       ...players,
     ].join('\n');
     return;
   }
 
   if (!snapshot.players?.length) {
-    playersList.innerHTML = '<p>No players connected.</p>';
+    playersList.innerHTML = '<p>No hay jugadores conectados.</p>';
     return;
   }
 
   const playersHTML = snapshot.players.map(player => {
     const assignBtn = player.role !== 'captain'
-      ? `<button type="button" data-assign-captain data-player-id="${player.id}" data-team-id="${player.team}">Make Captain</button>`
+      ? `<button type="button" data-assign-captain data-player-id="${player.id}" data-team-id="${player.team}">Nombrar capitán</button>`
       : '';
-    return `<div>${player.team} | ${player.nickname} | ${player.role} | ${player.connected ? 'online' : 'offline'} ${assignBtn}</div>`;
+    return `<div>${player.team} | ${player.nickname} | ${player.role} | ${player.connected ? 'en línea' : 'desconectado'} ${assignBtn}</div>`;
   }).join('');
 
   playersList.innerHTML = playersHTML;
@@ -108,21 +114,23 @@ function renderControlsPanel(panel, snapshot) {
   if (!panel) return;
 
   const thresholds = snapshot.state?.thresholds ?? {};
+  const rawStatus = snapshot.state?.status ?? 'pending';
+  const gameStatus = rawStatus === 'pending' ? 'pendiente' : rawStatus;
 
   if (typeof panel.querySelector !== 'function') {
     panel.textContent = [
-      'Controls',
-      `Status: ${snapshot.state?.status ?? 'pending'}`,
-      `Level 1: ${thresholds[1] ?? '-'}`,
-      `Level 2: ${thresholds[2] ?? '-'}`,
-      `Level 3: ${thresholds[3] ?? '-'}`,
+      'Controles',
+      `Estado: ${gameStatus}`,
+      `Nivel 1: ${thresholds[1] ?? '-'}`,
+      `Nivel 2: ${thresholds[2] ?? '-'}`,
+      `Nivel 3: ${thresholds[3] ?? '-'}`,
     ].join('\n');
     return;
   }
 
   const statusEl = panel.querySelector('[data-admin-game-status]');
   if (statusEl) {
-    statusEl.textContent = `Status: ${snapshot.state?.status ?? 'pending'}`;
+    statusEl.textContent = `Estado: ${gameStatus}`;
   }
 
   [1, 2, 3].forEach(level => {
@@ -138,12 +146,12 @@ function renderLogPanel(panel, snapshot) {
 
   const logLines = snapshot.log?.length
     ? snapshot.log.map(entry => `${entry.timestamp} ${entry.level} ${entry.event}`)
-    : ['No log entries yet.'];
+    : ['Aún no hay eventos registrados.'];
 
   if (typeof panel.querySelector !== 'function') {
     panel.textContent = [
-      'Log',
-      `Join URL: ${snapshot.runtime?.joinUrl ?? 'pending'}`,
+      'Registro',
+      `URL de acceso: ${snapshot.runtime?.joinUrl ?? 'pendiente'}`,
       ...logLines,
     ].join('\n');
     return;
@@ -151,7 +159,7 @@ function renderLogPanel(panel, snapshot) {
 
   const joinUrlEl = panel.querySelector('[data-join-url]');
   if (joinUrlEl) {
-    joinUrlEl.textContent = `Join URL: ${snapshot.runtime?.joinUrl ?? 'pending'}`;
+    joinUrlEl.textContent = `URL de acceso: ${snapshot.runtime?.joinUrl ?? 'pendiente'}`;
   }
 
   const logList = panel.querySelector('[data-log-list]');
