@@ -109,7 +109,7 @@ test('bootAdminController authenticates with a key and updates the status hook',
 
   try {
     globalThis.localStorage = createMemoryStorage({
-      'nuevo-talentum:socket-token': 'admin-key',
+      'nuevo-talentum:admin-key': 'admin-key',
     });
     globalThis.window = {
       io: () => fakeSocket,
@@ -147,8 +147,9 @@ test('bootAdminController authenticates with a key and updates the status hook',
       player: { token: 'admin-key' },
     });
 
-    assert.equal(statusElement.textContent, 'active');
-    assert.equal(mount.dataset.adminStatus, 'active');
+    // Auth status in header should NOT be overwritten by game state
+    assert.equal(statusElement.textContent, 'authenticated');
+    assert.equal(mount.dataset.adminStatus, 'authenticated');
     assert.equal(redirectedTo, null);
   } finally {
     globalThis.window = originalWindow;
@@ -276,6 +277,92 @@ test('connect-time auth prefers trimmed input over stored admin key and player t
     const authEvent = fakeSocket.emitted.find(e => e.event === 'admin:authenticate');
     assert.ok(authEvent, 'expected admin:authenticate on connect');
     assert.equal(authEvent.payload.key, 'connect-key');
+  } finally {
+    globalThis.window = originalWindow;
+    globalThis.localStorage = originalStorage;
+  }
+});
+
+test('admin state updates render players, controls, and log summaries', () => {
+  const originalWindow = globalThis.window;
+  const originalStorage = globalThis.localStorage;
+
+  const fakeSocket = createFakeSocket();
+  const statusElement = { textContent: '' };
+  const playersPanel = { dataset: { tab: 'players' }, hidden: false, textContent: '', innerHTML: '' };
+  const controlsPanel = { dataset: { tab: 'controls' }, hidden: true, textContent: '', innerHTML: '' };
+  const logPanel = { dataset: { tab: 'log' }, hidden: true, textContent: '', innerHTML: '' };
+  const mount = {
+    dataset: { activeTab: 'players' },
+    querySelectorAll(selector) {
+      if (selector === '[data-tab]') {
+        return [];
+      }
+
+      if (selector === '[data-tab-panel]') {
+        return [playersPanel, controlsPanel, logPanel];
+      }
+
+      return [];
+    },
+    querySelector(selector) {
+      if (selector === '[data-admin-status]') return statusElement;
+      if (selector === '#admin-players') return playersPanel;
+      if (selector === '#admin-controls') return controlsPanel;
+      if (selector === '#admin-log') return logPanel;
+      return null;
+    },
+  };
+  const document = {
+    querySelector(selector) {
+      return selector === '[data-admin-app]' ? mount : null;
+    },
+  };
+
+  try {
+    globalThis.localStorage = createMemoryStorage({
+      'nuevo-talentum:socket-token': 'player-token',
+      'nuevo-talentum:admin-key': 'stored-admin',
+    });
+    globalThis.window = {
+      io: () => fakeSocket,
+      location: { origin: 'http://127.0.0.1:3000' },
+    };
+
+    bootAdminController(document);
+    fakeSocket.emit('admin:authenticated', { authorized: true });
+    fakeSocket.emit('admin:state_update', {
+      runtime: {
+        lanIp: '192.168.0.12',
+        joinUrl: 'http://192.168.0.12:3000',
+      },
+      players: [
+        { id: 'player-1', nickname: 'Alpha One', team: 'Alpha', role: 'captain', connected: true },
+        { id: 'player-2', nickname: 'Omega Two', team: 'Omega', role: 'field_agent', connected: false },
+      ],
+      state: {
+        status: 'lobby',
+        thresholds: { 1: 1, 2: 2, 3: 3 },
+        teams: {
+          Alpha: { level: 1, brute_force_progress: 10, solves: 1 },
+          Omega: { level: 2, brute_force_progress: 75, solves: 4 },
+        },
+      },
+      log: [
+        {
+          timestamp: '2026-07-01T13:00:00.000Z',
+          level: 'info',
+          event: 'player.registered',
+          data: { nickname: 'Alpha One' },
+        },
+      ],
+    });
+
+    assert.match(playersPanel.textContent, /Alpha One/);
+    assert.match(playersPanel.textContent, /captain/i);
+    assert.match(controlsPanel.textContent, /Level 1: 1/);
+    assert.match(logPanel.textContent, /http:\/\/192\.168\.0\.12:3000/);
+    assert.match(logPanel.textContent, /player\.registered/);
   } finally {
     globalThis.window = originalWindow;
     globalThis.localStorage = originalStorage;

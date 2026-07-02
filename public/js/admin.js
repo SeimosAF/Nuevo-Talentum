@@ -263,7 +263,8 @@ export function bootAdminController(root = globalThis.document) {
   const client = createSocketClient({
     role: 'admin',
     onConnect: api => {
-      const attemptKey = (adminKeyInput?.value || '').trim() || getAdminKey() || playerToken;
+      // Only auto-auth with a real admin key — never fall back to player token
+      const attemptKey = (adminKeyInput?.value || '').trim() || getAdminKey();
       if (attemptKey && api?.socket?.emit) {
         api.socket.emit('admin:authenticate', { key: attemptKey });
       }
@@ -283,7 +284,6 @@ export function bootAdminController(root = globalThis.document) {
           ...snapshot.state,
           status: gameStatus,
         };
-        applyAdminStatus(mount, gameStatus);
         syncPanels();
       }
     },
@@ -300,9 +300,12 @@ export function bootAdminController(root = globalThis.document) {
       }
     });
 
-    client.socket.on('admin:error', () => {
-      mount.dataset.adminAuthorized = 'false';
-      applyAdminStatus(mount, 'unauthorized');
+    client.socket.on('admin:error', payload => {
+      // Don't clear auth status if already authenticated (e.g. an action failed)
+      if (mount.dataset.adminAuthorized !== 'true') {
+        applyAdminStatus(mount, 'unauthorized');
+      }
+      mount.dataset.adminLastError = payload?.message ?? 'error';
     });
 
     client.socket.on('admin:state_update', payload => {
@@ -310,7 +313,7 @@ export function bootAdminController(root = globalThis.document) {
       snapshot.log = payload?.log ?? [];
       snapshot.runtime = payload?.runtime ?? snapshot.runtime;
       snapshot.state = payload?.state ?? snapshot.state;
-      applyAdminStatus(mount, snapshot.state?.status ?? mount.dataset.adminStatus);
+      // Game status goes into the controls panel — don't overwrite the auth status in the header
       syncPanels();
     });
   }
