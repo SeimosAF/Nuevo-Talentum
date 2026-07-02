@@ -54,12 +54,20 @@ export function bootFieldAgentController(root = globalThis.document) {
   }
 
   const panels = resolvePanels(mount);
+
+  // Use dedicated display sub-containers when present (browser) so components
+  // don't wipe the slider / answer input / submit button. Fall back to the
+  // full panel for test environments where querySelector always returns null.
+  const spectrumContainer = mount.querySelector?.('[data-spectrum-display]') ?? panels.mission;
+  const packetContainer = mount.querySelector?.('[data-packet-display]') ?? panels.packet;
+  const cipherContainer = mount.querySelector?.('[data-cipher-display]') ?? panels.cipher;
+
   const components = {
-    spectrum: createSpectrumAnalyzer(panels.mission),
-    packetDisplay: createPacketDisplay(panels.packet),
-    caesar: createCaesarWheel(panels.cipher),
-    atbash: createAtbashGrid(panels.cipher),
-    vigenere: createVigenereRack(panels.cipher),
+    spectrum: createSpectrumAnalyzer(spectrumContainer),
+    packetDisplay: createPacketDisplay(packetContainer),
+    caesar: createCaesarWheel(cipherContainer),
+    atbash: createAtbashGrid(cipherContainer),
+    vigenere: createVigenereRack(cipherContainer),
   };
   const state = {
     currentPacket: null,
@@ -122,6 +130,13 @@ export function bootFieldAgentController(root = globalThis.document) {
     return payload;
   }
 
+  function tuneSpectrum(value) {
+    components.spectrum.setValue(value);
+    syncPacketPanel();
+    updateMountState(mount, state, components);
+    return components.spectrum.getState();
+  }
+
   mount.dataset.controllerReady = 'true';
   syncAll();
 
@@ -132,8 +147,8 @@ export function bootFieldAgentController(root = globalThis.document) {
   const feedbackEl = mount.querySelector('[data-submit-feedback]');
 
   slider?.addEventListener('input', () => {
-    const locked = tuneSpectrum(Number(slider.value));
-    if (locked && answerInput) answerInput.focus();
+    const specState = tuneSpectrum(Number(slider.value));
+    if (specState.locked && answerInput) answerInput.focus();
   });
 
   submitBtn?.addEventListener('click', () => {
@@ -241,12 +256,7 @@ export function bootFieldAgentController(root = globalThis.document) {
     token: getStoredToken(),
     state,
     components,
-    tuneSpectrum(value) {
-      components.spectrum.setValue(value);
-      syncPacketPanel();
-      updateMountState(mount, state, components);
-      return components.spectrum.getState();
-    },
+    tuneSpectrum,
     setAnswer,
     submitAnswer,
   };

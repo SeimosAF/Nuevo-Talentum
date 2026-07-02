@@ -16,20 +16,20 @@
       </header>
 
       <section class="card panel">
-        <h2>Current mission</h2>
-        <p>Mission details will appear here later.</p>
+        <h2>Spectrum</h2>
+        <pre data-spectrum-display>Awaiting packet assignment.</pre>
         <label for="spectrum-slider">Tune spectrum (0–100)</label>
         <input id="spectrum-slider" type="range" min="0" max="100" value="0" data-spectrum-slider>
       </section>
 
       <section class="card panel">
-        <h2>Status</h2>
-        <p>Live status, inventory, and readiness state go here.</p>
+        <h2>Packet</h2>
+        <pre data-packet-display>Awaiting spectrum lock and packet assignment.</pre>
       </section>
 
       <section class="card panel">
-        <h2>Log</h2>
-        <p>Action log placeholder.</p>
+        <h2>Decode</h2>
+        <pre data-cipher-display>No cipher active.</pre>
         <label for="cipher-answer">Your answer</label>
         <input id="cipher-answer" type="text" placeholder="Decoded plaintext" data-cipher-answer>
         <button type="button" data-submit-answer>Submit Answer</button>

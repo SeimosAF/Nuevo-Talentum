@@ -169,7 +169,9 @@ export function bootCaptainController(root = globalThis.document) {
 
   const state = nextTabState('feed', mount.dataset?.activeTab);
   const panels = resolvePanels(mount);
-  const attackBar = createBruteForceBar(panels.attack);
+  // Render bar into its sub-container so it doesn't wipe the submit button
+  const bruteForceContainer = panels.attack?.querySelector?.('[data-brute-force-display]') ?? panels.attack;
+  const attackBar = createBruteForceBar(bruteForceContainer);
   const viewState = {
     fragments: [],
     usedFragments: new Set(),
