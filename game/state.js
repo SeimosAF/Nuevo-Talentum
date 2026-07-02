@@ -57,6 +57,7 @@ export function createGameState({ thresholds } = {}) {
   return {
     status: 'lobby',
     ended: false,
+    winnerTeam: null,
     thresholds: cloneThresholds(thresholds),
     activePackets: new Map(),
     teams: TEAM_NAMES.reduce((acc, name) => {
@@ -69,6 +70,7 @@ export function createGameState({ thresholds } = {}) {
 export function resetGameState(state) {
   state.status = 'lobby';
   state.ended = false;
+  state.winnerTeam = null;
 
   if (state.activePackets instanceof Map) {
     state.activePackets.clear();
@@ -132,6 +134,7 @@ export function applyFragment(state, teamName) {
       ended = true;
       state.ended = true;
       state.status = 'ended';
+      state.winnerTeam = teamName;
     } else {
       team.level += 1;
     }

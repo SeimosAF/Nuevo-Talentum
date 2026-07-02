@@ -8,7 +8,7 @@ import {
   resetGameState,
   setSolveThreshold,
 } from './state.js';
-import { WORD_DICTIONARY_WORDS } from '../db/seed.js';
+import { WORD_DICTIONARY_GAMEPLAY_WORDS } from '../db/seed.js';
 import {
   createPacketFactory,
   getActivePacket,
@@ -72,6 +72,7 @@ function serializeState(state) {
   return {
     status: state.status,
     ended: Boolean(state.ended),
+    winnerTeam: state.winnerTeam ?? null,
     thresholds: { ...(state.thresholds ?? {}) },
     teams,
   };
@@ -330,7 +331,7 @@ export function registerGameEvents(
   const activeSocketsByToken = new Map();
   const candidatesByTeam = new Map();
   const packetFactory =
-    providedPacketFactory ?? createPacketFactory({ words: WORD_DICTIONARY_WORDS });
+    providedPacketFactory ?? createPacketFactory({ words: WORD_DICTIONARY_GAMEPLAY_WORDS });
   const configuredAdminAuthKey =
     typeof adminAuthKey === 'string' && adminAuthKey.trim() ? adminAuthKey : 'dev-admin';
 
@@ -630,11 +631,12 @@ export function registerGameEvents(
           if (state.activePackets instanceof Map) {
             state.activePackets.clear();
           }
+          const winnerTeam = state.winnerTeam ?? player.team;
           io.emit('game:ended', {
-            winnerTeam: player.team,
+            winnerTeam,
           });
           logEvent(logger, 'info', 'game.ended', {
-            winnerTeam: player.team,
+            winnerTeam,
           });
         }
       }
@@ -754,6 +756,7 @@ export function registerGameEvents(
 
       state.status = 'active';
       state.ended = false;
+      state.winnerTeam = null;
       io.emit('game:started', {});
       logEvent(logger, 'info', 'game.started', {});
 

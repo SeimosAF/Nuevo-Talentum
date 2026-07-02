@@ -368,3 +368,57 @@ test('admin state updates render players, controls, and log summaries', () => {
     globalThis.localStorage = originalStorage;
   }
 });
+
+test('admin state updates render winner summary when game is ended', () => {
+  const originalWindow = globalThis.window;
+  const originalStorage = globalThis.localStorage;
+
+  const fakeSocket = createFakeSocket();
+  const controlsPanel = { dataset: { tab: 'controls' }, hidden: false, textContent: '', innerHTML: '' };
+  const mount = {
+    dataset: { activeTab: 'controls' },
+    querySelectorAll(selector) {
+      if (selector === '[data-tab]') return [];
+      if (selector === '[data-tab-panel]') return [controlsPanel];
+      return [];
+    },
+    querySelector(selector) {
+      if (selector === '#admin-controls') return controlsPanel;
+      return null;
+    },
+  };
+  const document = {
+    querySelector(selector) {
+      return selector === '[data-admin-app]' ? mount : null;
+    },
+  };
+
+  try {
+    globalThis.localStorage = createMemoryStorage({
+      'nuevo-talentum:admin-key': 'stored-admin',
+    });
+    globalThis.window = {
+      io: () => fakeSocket,
+      location: { origin: 'http://127.0.0.1:3000' },
+    };
+
+    bootAdminController(document);
+    fakeSocket.emit('admin:authenticated', { authorized: true });
+    fakeSocket.emit('admin:state_update', {
+      runtime: null,
+      players: [],
+      state: {
+        status: 'ended',
+        winnerTeam: 'Omega',
+        thresholds: { 1: 1, 2: 2, 3: 3 },
+        teams: {},
+      },
+      log: [],
+    });
+
+    assert.match(controlsPanel.textContent, /Ganador: Omega/);
+  } finally {
+    globalThis.window = originalWindow;
+    globalThis.localStorage = originalStorage;
+  }
+});

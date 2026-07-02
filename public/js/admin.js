@@ -116,21 +116,38 @@ function renderControlsPanel(panel, snapshot) {
   const thresholds = snapshot.state?.thresholds ?? {};
   const rawStatus = snapshot.state?.status ?? 'pending';
   const gameStatus = rawStatus === 'pending' ? 'pendiente' : rawStatus;
+  const winnerTeam = snapshot.state?.winnerTeam ?? null;
+  const winnerSummary = rawStatus === 'ended'
+    ? `Ganador: ${winnerTeam ?? 'pendiente'}`
+    : null;
 
   if (typeof panel.querySelector !== 'function') {
-    panel.textContent = [
+    const lines = [
       'Controles',
       `Estado: ${gameStatus}`,
+    ];
+    if (winnerSummary) {
+      lines.push(winnerSummary);
+    }
+    lines.push(
       `Nivel 1: ${thresholds[1] ?? '-'}`,
       `Nivel 2: ${thresholds[2] ?? '-'}`,
       `Nivel 3: ${thresholds[3] ?? '-'}`,
-    ].join('\n');
+    );
+
+    panel.textContent = lines.join('\n');
     return;
   }
 
   const statusEl = panel.querySelector('[data-admin-game-status]');
   if (statusEl) {
     statusEl.textContent = `Estado: ${gameStatus}`;
+  }
+
+  const winnerEl = panel.querySelector('[data-admin-winner-summary]');
+  if (winnerEl) {
+    winnerEl.hidden = !winnerSummary;
+    winnerEl.textContent = winnerSummary ?? 'Ganador: pendiente';
   }
 
   [1, 2, 3].forEach(level => {

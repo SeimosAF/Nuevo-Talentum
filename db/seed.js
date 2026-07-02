@@ -433,3 +433,6 @@ export const WORD_DICTIONARY_TERMS = [
   ];
 
 export const WORD_DICTIONARY_WORDS = WORD_DICTIONARY_TERMS.map(({ word }) => word);
+export const WORD_DICTIONARY_GAMEPLAY_WORDS = WORD_DICTIONARY_TERMS
+  .filter(({ category }) => category === 'spanish')
+  .map(({ word }) => word);

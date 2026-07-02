@@ -5,6 +5,7 @@ import test from 'node:test';
 import { Server as SocketIOServer } from 'socket.io';
 import { io } from 'socket.io-client';
 
+import { WORD_DICTIONARY_TERMS } from '../../db/seed.js';
 import { registerGameEvents } from '../../game/events.js';
 import { createGameState } from '../../game/state.js';
 
@@ -456,11 +457,41 @@ test('admin:start assigns packets to eligible field agents', async () => {
     const [aPacket, oPacket] = await Promise.all([alphaPacket, omegaPacket]);
     assert.ok(aPacket && aPacket.playerId);
     assert.ok(oPacket && oPacket.playerId);
+
+    const spanishWordSet = new Set(
+      WORD_DICTIONARY_TERMS
+        .filter(term => term.category === 'spanish')
+        .map(term => term.word),
+    );
+    assert.equal(spanishWordSet.has(String(aPacket.plaintext).toLowerCase()), true);
+    assert.equal(spanishWordSet.has(String(oPacket.plaintext).toLowerCase()), true);
   } finally {
     await disconnectClient(alphaOneSocket);
     await disconnectClient(alphaTwoSocket);
     await disconnectClient(omegaOneSocket);
     await disconnectClient(omegaTwoSocket);
+    await disconnectClient(adminSocket);
+    await harness.close();
+  }
+});
+
+test('admin snapshot includes winner team when game has ended', async () => {
+  const harness = await createAdminHarness();
+  let adminSocket;
+
+  try {
+    harness.state.status = 'ended';
+    harness.state.ended = true;
+    harness.state.winnerTeam = 'Omega';
+
+    adminSocket = await connectClient(harness.port);
+    const snapshotPromise = waitForEvent(adminSocket, 'admin:state_update');
+    await authenticateAdmin(adminSocket);
+    const snapshot = await snapshotPromise;
+
+    assert.equal(snapshot.state.status, 'ended');
+    assert.equal(snapshot.state.winnerTeam, 'Omega');
+  } finally {
     await disconnectClient(adminSocket);
     await harness.close();
   }
