@@ -89,7 +89,7 @@ function createPanel() {
   };
 }
 
-test('field agent controller clears packet after submit and keeps cipher payload gated until lock', () => {
+test('field agent controller keeps packet when submit is rejected and only clears after accepted result', () => {
   const originalWindow = globalThis.window;
   const originalStorage = globalThis.localStorage;
   const originalPlayer = globalThis.__NUEVO_TALENTUM_PLAYER__;
@@ -182,8 +182,17 @@ test('field agent controller clears packet after submit and keeps cipher payload
         answer: 'root',
       },
     });
-    assert.equal(result.state.currentPacket, null);
-    assert.equal(mount.dataset.currentPacketId, '');
+    assert.equal(result.state.currentPacket?.id, 'packet-1');
+    assert.equal(mount.dataset.currentPacketId, 'packet-1');
+
+    fakeSocket.emit('packet:result', {
+      accepted: false,
+      correct: false,
+      packetId: 'packet-1',
+      message: 'La partida no está activa.',
+    });
+    assert.equal(result.state.currentPacket?.id, 'packet-1');
+    assert.equal(mount.dataset.currentPacketId, 'packet-1');
 
     fakeSocket.emit('packet:result', {
       accepted: true,
@@ -192,6 +201,8 @@ test('field agent controller clears packet after submit and keeps cipher payload
       message: 'Envío recibido. El capitán lo revisará.',
     });
     assert.match(cipherPanel.textContent, /capitán/i);
+    assert.equal(result.state.currentPacket, null);
+    assert.equal(mount.dataset.currentPacketId, '');
   } finally {
     globalThis.window = originalWindow;
     globalThis.localStorage = originalStorage;

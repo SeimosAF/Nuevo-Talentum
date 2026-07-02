@@ -248,6 +248,57 @@ test('admin start requires captains, then pause resume reset and threshold updat
   }
 });
 
+test('admin resume re-emits existing active packet assignment to connected field agents', async () => {
+  const harness = await createAdminHarness();
+  let adminSocket;
+  let alphaCaptainSocket;
+  let alphaAgentSocket;
+  let omegaCaptainSocket;
+
+  try {
+    adminSocket = await connectClient(harness.port);
+    alphaCaptainSocket = await connectClient(harness.port);
+    alphaAgentSocket = await connectClient(harness.port);
+    omegaCaptainSocket = await connectClient(harness.port);
+    await authenticateAdmin(adminSocket);
+
+    const alphaCaptain = await registerPlayer(alphaCaptainSocket, 'Alpha Captain', 'Alpha');
+    const alphaAgent = await registerPlayer(alphaAgentSocket, 'Alpha Agent', 'Alpha');
+    const omegaCaptain = await registerPlayer(omegaCaptainSocket, 'Omega Captain', 'Omega');
+
+    await assignCaptain(adminSocket, alphaCaptainSocket, alphaCaptain.id, 'Alpha');
+    await assignCaptain(adminSocket, omegaCaptainSocket, omegaCaptain.id, 'Omega');
+
+    const initialPacketPromise = waitForEvent(alphaAgentSocket, 'packet:assigned');
+    adminSocket.emit('admin:start');
+    const initialPacket = await initialPacketPromise;
+
+    assert.equal(initialPacket.playerId, alphaAgent.id);
+    assert.equal(harness.state.activePackets.has(initialPacket.id), true);
+
+    const pauseEvent = waitForEvent(adminSocket, 'game:paused');
+    adminSocket.emit('admin:pause');
+    await pauseEvent;
+    assert.equal(harness.state.status, 'paused');
+
+    const resumePacketPromise = waitForEvent(alphaAgentSocket, 'packet:assigned');
+    const resumeEvent = waitForEvent(adminSocket, 'game:resumed');
+    adminSocket.emit('admin:resume');
+    await resumeEvent;
+    const resumedPacket = await resumePacketPromise;
+
+    assert.equal(harness.state.status, 'active');
+    assert.equal(resumedPacket.id, initialPacket.id);
+    assert.equal(resumedPacket.playerId, alphaAgent.id);
+  } finally {
+    await disconnectClient(alphaCaptainSocket);
+    await disconnectClient(alphaAgentSocket);
+    await disconnectClient(omegaCaptainSocket);
+    await disconnectClient(adminSocket);
+    await harness.close();
+  }
+});
+
 test('unauthorized admin actions are rejected', async () => {
   const harness = await createAdminHarness();
   let adminSocket;

@@ -593,6 +593,15 @@ export function registerGameEvents(
         return;
       }
 
+      if (state.status !== 'active') {
+        socket.emit('captain:review_result', {
+          accepted: false,
+          fragmentId: candidate.fragmentId,
+          message: 'La partida debe estar activa para revisar envíos.',
+        });
+        return;
+      }
+
       candidate.reviewed = true;
       candidate.decision = decision;
       candidate.reviewedBy = player.id;
@@ -602,7 +611,7 @@ export function registerGameEvents(
       let ended = false;
       let levelUp = false;
 
-      if (decision === 'approve' && candidate.correct && state.status === 'active') {
+      if (decision === 'approve' && candidate.correct) {
         const result = applyFragment(state, player.team);
         progressed = true;
         levelUp = result.levelUp;
@@ -805,6 +814,18 @@ export function registerGameEvents(
       state.status = 'active';
       io.emit('game:resumed', {});
       logEvent(logger, 'info', 'game.resumed', {});
+
+      for (const player of playersByToken.values()) {
+        if (!player || player.role === 'captain') {
+          continue;
+        }
+
+        const connectedSocket = getConnectedPlayerSocket(activeSocketsByToken, player);
+        if (connectedSocket && connectedSocket.connected) {
+          assignPacketToPlayer(connectedSocket, state, player, packetFactory);
+        }
+      }
+
       emitAdminState();
     });
 

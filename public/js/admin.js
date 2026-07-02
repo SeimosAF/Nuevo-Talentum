@@ -83,10 +83,22 @@ function resolvePanels(mount) {
   };
 }
 
+function clearNodeContent(node) {
+  if (!node) return;
+  if (typeof node.replaceChildren === 'function') {
+    node.replaceChildren();
+    return;
+  }
+  if ('textContent' in node) {
+    node.textContent = '';
+  }
+}
+
 function renderPlayersPanel(panel, snapshot) {
   if (!panel) return;
 
   const playersList = panel.querySelector?.('[data-players-list]');
+  const doc = panel.ownerDocument ?? globalThis.document ?? null;
   if (!playersList) {
     // Fallback for tests - use textContent rendering
     const players = snapshot.players?.length
@@ -103,18 +115,40 @@ function renderPlayersPanel(panel, snapshot) {
   }
 
   if (!snapshot.players?.length) {
-    playersList.innerHTML = '<p>No hay jugadores conectados.</p>';
+    if (doc?.createElement && typeof playersList.appendChild === 'function') {
+      clearNodeContent(playersList);
+      const emptyState = doc.createElement('p');
+      emptyState.textContent = 'No hay jugadores conectados.';
+      playersList.appendChild(emptyState);
+    } else {
+      playersList.textContent = 'No hay jugadores conectados.';
+    }
     return;
   }
 
-  const playersHTML = snapshot.players.map(player => {
-    const assignBtn = player.role !== 'captain'
-      ? `<button type="button" data-assign-captain data-player-id="${player.id}" data-team-id="${player.team}">Nombrar capitán</button>`
-      : '';
-    return `<div>${player.team} | ${player.nickname} | ${player.role} | ${player.connected ? 'en línea' : 'desconectado'} ${assignBtn}</div>`;
-  }).join('');
+  if (doc?.createElement && typeof playersList.appendChild === 'function') {
+    clearNodeContent(playersList);
+    snapshot.players.forEach(player => {
+      const row = doc.createElement('div');
+      const status = `${player.team} | ${player.nickname} | ${player.role} | ${player.connected ? 'en línea' : 'desconectado'}`;
+      row.textContent = status;
+      if (player.role !== 'captain') {
+        const assignButton = doc.createElement('button');
+        assignButton.type = 'button';
+        assignButton.dataset.assignCaptain = '';
+        assignButton.dataset.playerId = player.id;
+        assignButton.dataset.teamId = player.team;
+        assignButton.textContent = 'Nombrar capitán';
+        row.appendChild(assignButton);
+      }
+      playersList.appendChild(row);
+    });
+    return;
+  }
 
-  playersList.innerHTML = playersHTML;
+  playersList.textContent = snapshot.players.map(player => (
+    `${player.team} | ${player.nickname} | ${player.role} | ${player.connected ? 'en línea' : 'desconectado'}`
+  )).join('\n');
 }
 
 function renderControlsPanel(panel, snapshot) {

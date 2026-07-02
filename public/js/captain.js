@@ -71,6 +71,17 @@ function candidateTeamLabel(candidate) {
   return teamId ? ` [Equipo ${teamId}]` : '';
 }
 
+function clearNodeContent(node) {
+  if (!node) return;
+  if (typeof node.replaceChildren === 'function') {
+    node.replaceChildren();
+    return;
+  }
+  if ('textContent' in node) {
+    node.textContent = '';
+  }
+}
+
 function renderFeedPanel(panel, viewState, selectedId, statusText) {
   if (!panel) {
     return;
@@ -78,6 +89,7 @@ function renderFeedPanel(panel, viewState, selectedId, statusText) {
 
   const fragmentList = panel.querySelector?.('[data-fragment-list]');
   const fragmentStatus = panel.querySelector?.('[data-fragment-status]');
+  const doc = panel.ownerDocument ?? globalThis.document ?? null;
   const sortedCandidates = [...viewState.fragments].sort((left, right) => right.timestamp - left.timestamp);
 
   if (!fragmentList) {
@@ -99,15 +111,35 @@ function renderFeedPanel(panel, viewState, selectedId, statusText) {
   }
 
   if (sortedCandidates.length === 0) {
-    fragmentList.innerHTML = '<p>Sin envíos para revisar.</p>';
+    if (doc?.createElement && typeof fragmentList.appendChild === 'function') {
+      clearNodeContent(fragmentList);
+      const emptyState = doc.createElement('p');
+      emptyState.textContent = 'Sin envíos para revisar.';
+      fragmentList.appendChild(emptyState);
+    } else {
+      fragmentList.textContent = 'Sin envíos para revisar.';
+    }
   } else {
-    const fragmentsHTML = sortedCandidates.map(candidate => {
+    const fragmentLines = sortedCandidates.map(candidate => {
       const correctness = candidate.correct ? '✅ correcto' : '❌ incorrecto';
       const reviewTag = candidate.reviewed ? `(${candidate.decision === 'approve' ? 'aprobado' : 'rechazado'})` : '(pendiente)';
       const selected = candidate.fragmentId === selectedId ? ' [SELECCIONADO]' : '';
-      return `<button type="button" data-select-fragment data-fragment-id="${candidate.fragmentId}">${correctness} ${candidate.submittedText} — ${candidate.agentNickname}${candidateTeamLabel(candidate)} ${reviewTag}${selected}</button>`;
-    }).join('');
-    fragmentList.innerHTML = fragmentsHTML;
+      return `${correctness} ${candidate.submittedText} — ${candidate.agentNickname}${candidateTeamLabel(candidate)} ${reviewTag}${selected}`;
+    });
+
+    if (doc?.createElement && typeof fragmentList.appendChild === 'function') {
+      clearNodeContent(fragmentList);
+      sortedCandidates.forEach((candidate, index) => {
+        const button = doc.createElement('button');
+        button.type = 'button';
+        button.dataset.selectFragment = '';
+        button.dataset.fragmentId = candidate.fragmentId;
+        button.textContent = fragmentLines[index];
+        fragmentList.appendChild(button);
+      });
+    } else {
+      fragmentList.textContent = fragmentLines.join('\n');
+    }
   }
 
   if (fragmentStatus) {

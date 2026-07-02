@@ -75,6 +75,43 @@ function createFakeSocket() {
   return socket;
 }
 
+function createDomNode(tagName = 'div') {
+  const queries = new Map();
+
+  return {
+    tagName: String(tagName).toUpperCase(),
+    dataset: {},
+    textContent: '',
+    hidden: false,
+    children: [],
+    attributes: {},
+    value: '',
+    setQuery(selector, value) {
+      queries.set(selector, value);
+    },
+    querySelector(selector) {
+      return queries.get(selector) ?? null;
+    },
+    querySelectorAll() {
+      return [];
+    },
+    setAttribute(name, value) {
+      this.attributes[name] = String(value);
+    },
+    addEventListener(event, handler) {
+      this[`on${event}`] = handler;
+    },
+    appendChild(child) {
+      this.children.push(child);
+      return child;
+    },
+    replaceChildren(...children) {
+      this.children = [...children];
+      this.textContent = '';
+    },
+  };
+}
+
 test('bootAdminController authenticates with a key and updates the status hook', () => {
   const originalWindow = globalThis.window;
   const originalStorage = globalThis.localStorage;
@@ -155,6 +192,92 @@ test('bootAdminController authenticates with a key and updates the status hook',
     globalThis.window = originalWindow;
     globalThis.localStorage = originalStorage;
     globalThis.__NUEVO_TALENTUM_PLAYER__ = originalPlayer;
+  }
+});
+
+test('admin players rendering avoids innerHTML for untrusted player content', () => {
+  const originalWindow = globalThis.window;
+  const originalStorage = globalThis.localStorage;
+  const fakeSocket = createFakeSocket();
+  let innerHtmlWrites = 0;
+
+  const statusElement = { textContent: '' };
+  const playersList = createDomNode('div');
+  Object.defineProperty(playersList, 'innerHTML', {
+    get() {
+      return '';
+    },
+    set() {
+      innerHtmlWrites += 1;
+    },
+  });
+  const playersPanel = createDomNode('section');
+  const controlsPanel = createDomNode('section');
+  const logPanel = createDomNode('section');
+  playersPanel.setQuery('[data-players-list]', playersList);
+
+  const mount = {
+    dataset: { activeTab: 'players' },
+    querySelectorAll(selector) {
+      if (selector === '[data-tab-panel]') {
+        return [playersPanel, controlsPanel, logPanel];
+      }
+      return [];
+    },
+    querySelector(selector) {
+      if (selector === '[data-admin-status]') return statusElement;
+      if (selector === '#admin-players') return playersPanel;
+      if (selector === '#admin-controls') return controlsPanel;
+      if (selector === '#admin-log') return logPanel;
+      return null;
+    },
+  };
+
+  const document = {
+    createElement(tagName) {
+      return createDomNode(tagName);
+    },
+    querySelector(selector) {
+      return selector === '[data-admin-app]' ? mount : null;
+    },
+  };
+  playersPanel.ownerDocument = document;
+
+  try {
+    globalThis.localStorage = createMemoryStorage({
+      'nuevo-talentum:admin-key': 'stored-admin',
+    });
+    globalThis.window = {
+      io: () => fakeSocket,
+      location: { origin: 'http://127.0.0.1:3000' },
+    };
+
+    bootAdminController(document);
+    fakeSocket.emit('admin:state_update', {
+      runtime: null,
+      players: [
+        {
+          id: 'player-1',
+          nickname: '<img src=x onerror=alert(1)>',
+          team: 'Alpha',
+          role: 'field_agent',
+          connected: true,
+        },
+      ],
+      state: {
+        status: 'lobby',
+        thresholds: { 1: 1, 2: 2, 3: 3 },
+        teams: {},
+      },
+      log: [],
+    });
+
+    assert.equal(innerHtmlWrites, 0);
+    assert.equal(playersList.children.length, 1);
+    assert.match(playersList.children[0].textContent, /<img src=x onerror=alert\(1\)>/i);
+  } finally {
+    globalThis.window = originalWindow;
+    globalThis.localStorage = originalStorage;
   }
 });
 

@@ -91,6 +91,7 @@ export function bootFieldAgentController(root = globalThis.document) {
     player: null,
     answer: '',
     endResult: '',
+    pendingSubmissionPacketId: null,
   };
 
   function syncCipherPanel() {
@@ -156,6 +157,7 @@ export function bootFieldAgentController(root = globalThis.document) {
   function clearCurrentPacket() {
     state.currentPacket = null;
     state.answer = '';
+    state.pendingSubmissionPacketId = null;
     syncAll();
   }
 
@@ -179,6 +181,10 @@ export function bootFieldAgentController(root = globalThis.document) {
       return null;
     }
 
+    if (state.pendingSubmissionPacketId) {
+      return null;
+    }
+
     const normalizedAnswer = setAnswer(answer);
     const payload = {
       packetId: state.currentPacket.id,
@@ -186,15 +192,7 @@ export function bootFieldAgentController(root = globalThis.document) {
     };
 
     client.socket.emit('packet:submit', payload);
-    clearCurrentPacket();
-    const spectrumSlider = mount.querySelector?.('[data-spectrum-slider]');
-    const answerInput = mount.querySelector?.('[data-cipher-answer]');
-    const caesarDialInput = mount.querySelector?.('[data-caesar-shift-dial]');
-    const caesarDialText = mount.querySelector?.('[data-caesar-shift-value]');
-    if (spectrumSlider) spectrumSlider.value = '0';
-    if (answerInput) answerInput.value = '';
-    if (caesarDialInput) caesarDialInput.value = '0';
-    if (caesarDialText) caesarDialText.textContent = '0';
+    state.pendingSubmissionPacketId = payload.packetId;
     return payload;
   }
 
@@ -242,7 +240,7 @@ export function bootFieldAgentController(root = globalThis.document) {
 
     const payload = submitAnswer(answer);
     if (payload && feedbackEl) {
-      feedbackEl.textContent = 'Envío registrado. El capitán lo revisará.';
+      feedbackEl.textContent = 'Envío en proceso...';
     }
   });
 
@@ -276,6 +274,7 @@ export function bootFieldAgentController(root = globalThis.document) {
     client.socket.on('packet:assigned', packet => {
       state.currentPacket = packet ?? null;
       state.answer = '';
+      state.pendingSubmissionPacketId = null;
       components.spectrum.setPacket(packet);
       syncAll();
 
@@ -288,6 +287,15 @@ export function bootFieldAgentController(root = globalThis.document) {
     });
 
     client.socket.on('packet:result', result => {
+      if (state.pendingSubmissionPacketId && result?.packetId === state.pendingSubmissionPacketId) {
+        state.pendingSubmissionPacketId = null;
+      }
+
+      if (result?.accepted && state.currentPacket?.id && result?.packetId === state.currentPacket.id) {
+        clearCurrentPacket();
+        resetInputs();
+      }
+
       const component = activeCipherComponent(components, state.currentPacket?.cipher_type);
       const submitFeedback = mount.querySelector('[data-submit-feedback]');
       component.setFeedback(result?.message ?? '');
@@ -324,6 +332,7 @@ export function bootFieldAgentController(root = globalThis.document) {
       const won = Boolean(state.player?.team) && winnerTeam === state.player.team;
       state.endResult = won ? 'win' : 'lose';
       state.currentPacket = null;
+      state.pendingSubmissionPacketId = null;
       renderEndingPanel(endingPanel, state.player, winnerTeam);
       updateMountState(mount, state, components);
       syncAll();
@@ -333,6 +342,7 @@ export function bootFieldAgentController(root = globalThis.document) {
       state.currentPacket = null;
       state.answer = '';
       state.endResult = '';
+      state.pendingSubmissionPacketId = null;
       resetInputs();
       if (endingPanel) {
         endingPanel.hidden = true;

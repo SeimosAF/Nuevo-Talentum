@@ -183,6 +183,73 @@ test('submission sends captain candidate and only approved+correct reviews progr
   }
 });
 
+test('captain approval while paused is rejected without consuming the candidate', async () => {
+  const harness = await createGameLoopHarness();
+  let captainSocket;
+  let agentSocket;
+  try {
+    captainSocket = await connectClient(harness.port);
+    const captainPlayer = await registerPlayer(captainSocket, 'Cap', 'Alpha');
+    harness.playersByToken.get(captainPlayer.token).role = 'captain';
+    const captainReconnectPromise = waitForEvent(captainSocket, 'game:state_sync');
+    captainSocket.emit('player:reconnect', { token: captainPlayer.token });
+    await captainReconnectPromise;
+
+    agentSocket = await connectClient(harness.port);
+    const { packet } = await registerFieldAgent(agentSocket, 'Nova', 'Alpha');
+
+    const candidatePromise = waitForEvent(captainSocket, 'fragment:candidate');
+    const resultPromise = waitForEvent(agentSocket, 'packet:result');
+    const nextPacketPromise = waitForEvent(agentSocket, 'packet:assigned');
+    agentSocket.emit('packet:submit', { packetId: packet.id, answer: packet.plaintext });
+
+    const [candidate, submitResult, nextPacket] = await Promise.all([
+      candidatePromise,
+      resultPromise,
+      nextPacketPromise,
+    ]);
+
+    assert.equal(submitResult.accepted, true);
+    assert.equal(nextPacket.playerId.length > 0, true);
+
+    harness.state.status = 'paused';
+    let sawReviewedBroadcast = false;
+    captainSocket.on('fragment:reviewed', () => {
+      sawReviewedBroadcast = true;
+    });
+
+    const pausedReviewPromise = waitForEvent(captainSocket, 'captain:review_result');
+    captainSocket.emit('captain:review_fragment', {
+      fragmentId: candidate.fragmentId,
+      decision: 'approve',
+    });
+    const pausedReview = await pausedReviewPromise;
+
+    assert.equal(pausedReview.accepted, false);
+    assert.match(pausedReview.message, /activa/i);
+    assert.equal(harness.state.teams.Alpha.brute_force_progress, 0);
+    assert.equal(sawReviewedBroadcast, false);
+
+    harness.state.status = 'active';
+    const progressPromise = waitForEvent(captainSocket, 'team:progress_update');
+    const resumedReviewPromise = waitForEvent(captainSocket, 'captain:review_result');
+    captainSocket.emit('captain:review_fragment', {
+      fragmentId: candidate.fragmentId,
+      decision: 'approve',
+    });
+
+    const resumedReview = await resumedReviewPromise;
+    const progress = await progressPromise;
+    assert.equal(resumedReview.accepted, true);
+    assert.equal(resumedReview.progressed, true);
+    assert.equal(progress.teamId, 'Alpha');
+  } finally {
+    await disconnectClient(captainSocket);
+    await disconnectClient(agentSocket);
+    await harness.close();
+  }
+});
+
 test('paused submit is rejected and packet remains active until resumed', async () => {
   const harness = await createGameLoopHarness();
   let agentSocket;

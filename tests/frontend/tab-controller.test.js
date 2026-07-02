@@ -75,11 +75,153 @@ function createFakeSocket() {
   return socket;
 }
 
+function createDomNode(tagName = 'div') {
+  const queries = new Map();
+
+  return {
+    tagName: String(tagName).toUpperCase(),
+    dataset: {},
+    textContent: '',
+    hidden: false,
+    children: [],
+    attributes: {},
+    setQuery(selector, value) {
+      queries.set(selector, value);
+    },
+    querySelector(selector) {
+      return queries.get(selector) ?? null;
+    },
+    querySelectorAll() {
+      return [];
+    },
+    setAttribute(name, value) {
+      this.attributes[name] = String(value);
+    },
+    addEventListener(event, handler) {
+      this[`on${event}`] = handler;
+    },
+    appendChild(child) {
+      this.children.push(child);
+      return child;
+    },
+    replaceChildren(...children) {
+      this.children = [...children];
+      this.textContent = '';
+    },
+  };
+}
+
 test('nextTabState switches between captain tabs and falls back safely', () => {
   assert.deepEqual(nextTabState('feed', 'attack'), {
     feed: false,
     attack: true,
     status: false,
+  });
+
+  test('captain feed rendering avoids innerHTML for candidate content', () => {
+    const originalWindow = globalThis.window;
+    const originalStorage = globalThis.localStorage;
+    const originalPlayer = globalThis.__NUEVO_TALENTUM_PLAYER__;
+    const fakeSocket = createFakeSocket();
+    let innerHtmlWrites = 0;
+
+    const fragmentList = createDomNode('div');
+    Object.defineProperty(fragmentList, 'innerHTML', {
+      get() {
+        return '';
+      },
+      set() {
+        innerHtmlWrites += 1;
+      },
+    });
+    const fragmentStatus = createDomNode('p');
+    const selectedFragment = createDomNode('p');
+    const feedPanel = createDomNode('section');
+    const attackPanel = createDomNode('section');
+    const statusPanel = createDomNode('section');
+    const panelParent = {
+      querySelector(selector) {
+        return selector === '[data-tab="attack"]' ? attackPanel : null;
+      },
+    };
+    feedPanel.parentElement = panelParent;
+    feedPanel.setQuery('[data-fragment-list]', fragmentList);
+    feedPanel.setQuery('[data-fragment-status]', fragmentStatus);
+    attackPanel.setQuery('[data-selected-fragment]', selectedFragment);
+
+    const mount = {
+      dataset: { activeTab: 'feed' },
+      querySelectorAll(selector) {
+        if (selector === '[data-tab]') {
+          return [];
+        }
+
+        if (selector === '[data-tab-panel]') {
+          return [feedPanel, attackPanel, statusPanel];
+        }
+
+        return [];
+      },
+      querySelector() {
+        return null;
+      },
+    };
+    const document = {
+      createElement(tagName) {
+        return createDomNode(tagName);
+      },
+      querySelector(selector) {
+        return selector === '[data-captain-app]' ? mount : null;
+      },
+    };
+    feedPanel.ownerDocument = document;
+
+    try {
+      globalThis.localStorage = createMemoryStorage({
+        'nuevo-talentum:socket-token': 'stored-token',
+      });
+      globalThis.window = {
+        io: () => fakeSocket,
+        location: {
+          origin: 'http://127.0.0.1:3000',
+          replace() {},
+        },
+      };
+      globalThis.__NUEVO_TALENTUM_PLAYER__ = null;
+
+      bootCaptainController(document);
+      fakeSocket.emit('game:state_sync', {
+        state: {
+          status: 'active',
+          teams: {
+            Alpha: { level: 1, brute_force_progress: 0, solves: 0 },
+            Omega: { level: 1, brute_force_progress: 0, solves: 0 },
+          },
+        },
+        player: {
+          id: 'player-1',
+          role: 'captain',
+          token: 'fresh-token',
+          team: 'Alpha',
+        },
+      });
+      fakeSocket.emit('fragment:candidate', {
+        fragmentId: 'fragment-xss',
+        submittedText: '<img src=x onerror=alert(1)>',
+        teamId: 'Alpha',
+        agentNickname: '<svg/onload=alert(2)>',
+        correct: true,
+        timestamp: Date.now(),
+      });
+
+      assert.equal(innerHtmlWrites, 0);
+      assert.equal(fragmentList.children.length, 1);
+      assert.match(fragmentList.children[0].textContent, /<img src=x onerror=alert\(1\)>/i);
+    } finally {
+      globalThis.window = originalWindow;
+      globalThis.localStorage = originalStorage;
+      globalThis.__NUEVO_TALENTUM_PLAYER__ = originalPlayer;
+    }
   });
 
   assert.deepEqual(nextTabState('attack', 'status'), {
