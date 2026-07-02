@@ -219,11 +219,13 @@ test('captain controller receives review candidates and emits approve/reject dec
     fakeSocket.emit('fragment:candidate', {
       fragmentId: 'fragment-1',
       submittedText: 'clave',
+      teamId: 'Alpha',
       agentNickname: 'Nova',
       correct: false,
       timestamp: Date.now(),
     });
     assert.match(feedPanel.textContent, /clave/i);
+    assert.match(feedPanel.textContent, /Alpha/i);
     assert.match(feedPanel.textContent, /incorrecto/i);
 
     fakeSocket.emit('team:progress_update', {

@@ -6,6 +6,13 @@ const STATUS_LABELS = {
   authenticated: 'autenticado',
   unauthorized: 'no autorizado',
 };
+const GAME_STATUS_LABELS = {
+  pending: 'pendiente',
+  lobby: 'sala de espera',
+  active: 'activa',
+  paused: 'pausada',
+  ended: 'finalizada',
+};
 
 function normalizeTab(value) {
   if (typeof value !== 'string') return null;
@@ -115,7 +122,7 @@ function renderControlsPanel(panel, snapshot) {
 
   const thresholds = snapshot.state?.thresholds ?? {};
   const rawStatus = snapshot.state?.status ?? 'pending';
-  const gameStatus = rawStatus === 'pending' ? 'pendiente' : rawStatus;
+  const gameStatus = GAME_STATUS_LABELS[rawStatus] ?? rawStatus;
   const winnerTeam = snapshot.state?.winnerTeam ?? null;
   const winnerSummary = rawStatus === 'ended'
     ? `Ganador: ${winnerTeam ?? 'pendiente'}`

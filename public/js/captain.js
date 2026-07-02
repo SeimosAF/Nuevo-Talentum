@@ -66,6 +66,11 @@ function candidateStateLabel(candidate) {
   return candidate.decision === 'approve' ? 'aprobado' : 'rechazado';
 }
 
+function candidateTeamLabel(candidate) {
+  const teamId = candidate?.teamId ?? candidate?.team ?? null;
+  return teamId ? ` [Equipo ${teamId}]` : '';
+}
+
 function renderFeedPanel(panel, viewState, selectedId, statusText) {
   if (!panel) {
     return;
@@ -82,7 +87,7 @@ function renderFeedPanel(panel, viewState, selectedId, statusText) {
         const correctness = candidate.correct ? '✓ correcto' : '✗ incorrecto';
         const reviewTag = candidate.reviewed ? `[${candidate.decision}]` : '[pendiente]';
         const selected = candidate.fragmentId === selectedId ? ' [seleccionado]' : '';
-        return `${reviewTag} ${candidate.submittedText} — ${candidate.agentNickname} (${correctness})${selected}`;
+        return `${reviewTag} ${candidate.submittedText} — ${candidate.agentNickname}${candidateTeamLabel(candidate)} (${correctness})${selected}`;
       });
 
     panel.textContent = [
@@ -100,7 +105,7 @@ function renderFeedPanel(panel, viewState, selectedId, statusText) {
       const correctness = candidate.correct ? '✅ correcto' : '❌ incorrecto';
       const reviewTag = candidate.reviewed ? `(${candidate.decision === 'approve' ? 'aprobado' : 'rechazado'})` : '(pendiente)';
       const selected = candidate.fragmentId === selectedId ? ' [SELECCIONADO]' : '';
-      return `<button type="button" data-select-fragment data-fragment-id="${candidate.fragmentId}">${correctness} ${candidate.submittedText} — ${candidate.agentNickname} ${reviewTag}${selected}</button>`;
+      return `<button type="button" data-select-fragment data-fragment-id="${candidate.fragmentId}">${correctness} ${candidate.submittedText} — ${candidate.agentNickname}${candidateTeamLabel(candidate)} ${reviewTag}${selected}</button>`;
     }).join('');
     fragmentList.innerHTML = fragmentsHTML;
   }
@@ -114,7 +119,7 @@ function renderFeedPanel(panel, viewState, selectedId, statusText) {
   if (selectedFragmentEl) {
     const selectedCandidate = viewState.fragments.find(f => f.fragmentId === selectedId);
     selectedFragmentEl.textContent = selectedCandidate
-      ? `Seleccionado: ${selectedCandidate.submittedText} — ${selectedCandidate.agentNickname} (${selectedCandidate.correct ? 'correcto' : 'incorrecto'})`
+      ? `Seleccionado: ${selectedCandidate.submittedText} — ${selectedCandidate.agentNickname}${candidateTeamLabel(selectedCandidate)} (${selectedCandidate.correct ? 'correcto' : 'incorrecto'})`
       : 'Ningún envío seleccionado.';
   }
 }

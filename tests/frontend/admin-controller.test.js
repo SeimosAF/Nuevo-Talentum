@@ -361,6 +361,8 @@ test('admin state updates render players, controls, and log summaries', () => {
     assert.match(playersPanel.textContent, /Alpha One/);
     assert.match(playersPanel.textContent, /captain/i);
     assert.match(controlsPanel.textContent, /Nivel 1: 1/);
+    assert.match(controlsPanel.textContent, /Estado: sala de espera/i);
+    assert.doesNotMatch(controlsPanel.textContent, /\b(lobby|active|paused|ended)\b/i);
     assert.match(logPanel.textContent, /http:\/\/192\.168\.0\.12:3000/);
     assert.match(logPanel.textContent, /player\.registered/);
   } finally {
@@ -416,6 +418,8 @@ test('admin state updates render winner summary when game is ended', () => {
       log: [],
     });
 
+    assert.match(controlsPanel.textContent, /Estado: finalizada/i);
+    assert.doesNotMatch(controlsPanel.textContent, /\bended\b/i);
     assert.match(controlsPanel.textContent, /Ganador: Omega/);
   } finally {
     globalThis.window = originalWindow;
