@@ -10,15 +10,33 @@ function mirrorLetter(letter) {
   return index === -1 ? null : BOTTOM_ROW[index];
 }
 
-export function createAtbashGrid(container) {
+function writeMappedLetter(answer, index, ciphertext) {
+  const chars = [...String(answer ?? '')];
+  const requiredLength = Math.max(chars.length, ciphertext.length);
+  while (chars.length < requiredLength) {
+    chars.push(' ');
+  }
+
+  const cipherChar = String(ciphertext[index] ?? '');
+  const mapped = mirrorLetter(cipherChar) ?? cipherChar;
+  chars[index] = mapped;
+  return chars.join('').trimEnd();
+}
+
+export function createAtbashGrid(container, { onAnswerChange } = {}) {
   const state = {
     packet: null,
     answer: '',
     feedback: '',
-    selectedLetter: null,
     revealed: false,
   };
   let interactionBound = false;
+
+  function notifyAnswerChange() {
+    if (typeof onAnswerChange === 'function') {
+      onAnswerChange(state.answer);
+    }
+  }
 
   function bindInteractions() {
     if (interactionBound || !container || typeof container.addEventListener !== 'function') {
@@ -26,11 +44,18 @@ export function createAtbashGrid(container) {
     }
 
     container.addEventListener('click', event => {
-      const button = event.target.closest('[data-atbash-letter]');
-      if (!button) {
+      const button = event.target.closest('[data-atbash-char-index]');
+      if (!button || !state.packet || !state.revealed) {
         return;
       }
-      state.selectedLetter = String(button.dataset.atbashLetter ?? '').toUpperCase() || null;
+
+      const index = Number(button.dataset.atbashCharIndex);
+      if (!Number.isInteger(index) || index < 0) {
+        return;
+      }
+
+      state.answer = writeMappedLetter(state.answer, index, state.packet.ciphertext ?? '');
+      notifyAnswerChange();
       render();
     });
 
@@ -46,31 +71,27 @@ export function createAtbashGrid(container) {
     const ciphertext = state.revealed
       ? (state.packet?.ciphertext ?? 'esperando paquete')
       : 'BLOQUEADO HASTA SINTONIZAR';
-    const mirrored = mirrorLetter(state.selectedLetter);
 
     if (typeof container.innerHTML === 'string' && typeof container.addEventListener === 'function') {
-      const buttons = [...TOP_ROW].map(letter => (
-        `<button type="button" data-atbash-letter="${letter}" ${state.selectedLetter === letter ? 'aria-pressed="true"' : 'aria-pressed="false"'}>${letter}↔${mirrorLetter(letter)}</button>`
+      const cipherButtons = [...String(ciphertext)].map((letter, index) => (
+        `<button type="button" data-atbash-char-index="${index}" ${!state.revealed ? 'disabled' : ''}>${letter}</button>`
       )).join('');
+
       container.innerHTML = `
-        <p><strong>Rejilla espejo Atbash</strong></p>
-        <p>Texto cifrado: ${ciphertext}</p>
-        <p>Rejilla interactiva: selecciona una letra para ver su reflejo.</p>
-        <p>Selección actual: ${state.selectedLetter ?? 'ninguna'}${mirrored ? ` → ${mirrored}` : ''}</p>
-        <div data-atbash-grid-buttons>${buttons}</div>
-        <p>Respuesta: ${state.answer || '...'}</p>
+        <p><strong>Atbash por clic</strong></p>
+        <p>Haz clic sobre cada letra cifrada para autocompletar su reflejo en texto plano.</p>
+        <p>Texto cifrado:</p>
+        <div data-atbash-ciphertext>${cipherButtons}</div>
+        <p>Plaintext parcial: ${state.answer || '...'}</p>
         <p>${state.feedback ? `Estado: ${state.feedback}` : 'Estado: esperando envío'}</p>
       `;
       return;
     }
 
     container.textContent = [
-      'Rejilla espejo Atbash',
+      'Atbash por clic',
       `Texto cifrado: ${ciphertext}`,
-      TOP_ROW,
-      BOTTOM_ROW,
-      `Selección: ${state.selectedLetter ?? 'ninguna'}${mirrored ? ` -> ${mirrored}` : ''}`,
-      `Respuesta: ${state.answer || '...'}`,
+      `Plaintext parcial: ${state.answer || '...'}`,
       state.feedback ? `Estado: ${state.feedback}` : 'Estado: esperando envío',
     ].join('\n');
   }
@@ -89,12 +110,13 @@ export function createAtbashGrid(container) {
       if (changedPacket) {
         state.answer = '';
         state.feedback = '';
-        state.selectedLetter = null;
+        notifyAnswerChange();
       }
       render();
     },
     setAnswer(answer) {
       state.answer = normalizeAnswer(answer);
+      notifyAnswerChange();
       render();
     },
     getAnswer() {
@@ -104,9 +126,8 @@ export function createAtbashGrid(container) {
       state.feedback = feedback ?? '';
       render();
     },
-    setSelection(letter) {
-      state.selectedLetter = String(letter ?? '').toUpperCase() || null;
-      render();
+    setSelection() {
+      // no-op: el modo Atbash usa selección por posición de texto cifrado
     },
     setRevealed(revealed) {
       state.revealed = Boolean(revealed);

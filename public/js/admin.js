@@ -52,6 +52,18 @@ function applyAdminTabState(root, state) {
   });
 }
 
+function applyAuthGate(root, authorized) {
+  const gate = root?.querySelector?.('[data-admin-gate]');
+  const content = root?.querySelector?.('[data-admin-content]');
+
+  if (gate) {
+    gate.hidden = Boolean(authorized);
+  }
+  if (content) {
+    content.hidden = !authorized;
+  }
+}
+
 function applyAdminStatus(root, status) {
   const statusText = typeof status === 'string' && status.trim() ? status.trim() : 'pending';
   const statusElement = root?.querySelector?.('[data-admin-status]');
@@ -62,6 +74,10 @@ function applyAdminStatus(root, status) {
   if (statusElement) {
     statusElement.textContent = display;
   }
+}
+
+function formatTeamLabel(team) {
+  return team && String(team).trim() ? String(team) : 'Pendiente';
 }
 
 function redirectTo(path) {
@@ -103,7 +119,7 @@ function renderPlayersPanel(panel, snapshot) {
     // Fallback for tests - use textContent rendering
     const players = snapshot.players?.length
       ? snapshot.players.map(player => (
-        `${player.team} | ${player.nickname} | ${player.role} | ${player.connected ? 'en línea' : 'desconectado'}`
+        `${formatTeamLabel(player.team)} | ${player.nickname} | ${player.role} | ${player.connected ? 'en línea' : 'desconectado'}`
       ))
       : ['No hay jugadores conectados.'];
 
@@ -130,9 +146,9 @@ function renderPlayersPanel(panel, snapshot) {
     clearNodeContent(playersList);
     snapshot.players.forEach(player => {
       const row = doc.createElement('div');
-      const status = `${player.team} | ${player.nickname} | ${player.role} | ${player.connected ? 'en línea' : 'desconectado'}`;
+      const status = `${formatTeamLabel(player.team)} | ${player.nickname} | ${player.role} | ${player.connected ? 'en línea' : 'desconectado'}`;
       row.textContent = status;
-      if (player.role !== 'captain') {
+      if (player.role !== 'captain' && player.team) {
         const assignButton = doc.createElement('button');
         assignButton.type = 'button';
         assignButton.dataset.assignCaptain = '';
@@ -147,7 +163,7 @@ function renderPlayersPanel(panel, snapshot) {
   }
 
   playersList.textContent = snapshot.players.map(player => (
-    `${player.team} | ${player.nickname} | ${player.role} | ${player.connected ? 'en línea' : 'desconectado'}`
+    `${formatTeamLabel(player.team)} | ${player.nickname} | ${player.role} | ${player.connected ? 'en línea' : 'desconectado'}`
   )).join('\n');
 }
 
@@ -237,6 +253,7 @@ export function bootAdminController(root = globalThis.document) {
   mount.dataset.controllerReady = 'true';
   mount.dataset.adminAuthorized = 'false';
   applyAdminStatus(mount, 'pending');
+  applyAuthGate(mount, false);
 
   const player = globalThis.__NUEVO_TALENTUM_PLAYER__ ?? null;
   if (player) {
@@ -338,10 +355,12 @@ export function bootAdminController(root = globalThis.document) {
     onDisconnect: () => {
       mount.dataset.adminAuthorized = 'false';
       applyAdminStatus(mount, 'pending');
+      applyAuthGate(mount, false);
     },
     onConnectError: () => {
       mount.dataset.adminAuthorized = 'false';
       applyAdminStatus(mount, 'pending');
+      applyAuthGate(mount, false);
     },
     onStateSync: payload => {
       const gameStatus = payload?.state?.status;
@@ -359,6 +378,7 @@ export function bootAdminController(root = globalThis.document) {
     client.socket.on('admin:authenticated', payload => {
       mount.dataset.adminAuthorized = 'true';
       applyAdminStatus(mount, 'authenticated');
+      applyAuthGate(mount, true);
       const admin = payload?.admin ?? null;
       if (admin) {
         globalThis.__NUEVO_TALENTUM_PLAYER__ = admin;
@@ -370,6 +390,7 @@ export function bootAdminController(root = globalThis.document) {
       // Don't clear auth status if already authenticated (e.g. an action failed)
       if (mount.dataset.adminAuthorized !== 'true') {
         applyAdminStatus(mount, 'unauthorized');
+        applyAuthGate(mount, false);
       }
       mount.dataset.adminLastError = payload?.message ?? 'error';
     });
@@ -387,6 +408,11 @@ export function bootAdminController(root = globalThis.document) {
   // Wire game control buttons
   mount.querySelectorAll('[data-admin-action]').forEach(btn => {
     btn.addEventListener('click', () => {
+      if (mount.dataset.adminAuthorized !== 'true') {
+        applyAdminStatus(mount, 'unauthorized');
+        applyAuthGate(mount, false);
+        return;
+      }
       const action = btn.dataset.adminAction;
       if (!client?.socket?.emit) return;
       if (action === 'start') client.socket.emit('admin:start', {});
@@ -403,6 +429,11 @@ export function bootAdminController(root = globalThis.document) {
   // Wire threshold inputs
   mount.querySelectorAll('[data-threshold-level]').forEach(input => {
     input.addEventListener('change', () => {
+      if (mount.dataset.adminAuthorized !== 'true') {
+        applyAdminStatus(mount, 'unauthorized');
+        applyAuthGate(mount, false);
+        return;
+      }
       const level = Number(input.dataset.thresholdLevel);
       const value = Number(input.value);
       if (value > 0 && client?.socket?.emit) {
@@ -414,6 +445,11 @@ export function bootAdminController(root = globalThis.document) {
   // Wire assign-captain button clicks via event delegation
   const playersList = mount.querySelector('[data-players-list]');
   playersList?.addEventListener('click', e => {
+    if (mount.dataset.adminAuthorized !== 'true') {
+      applyAdminStatus(mount, 'unauthorized');
+      applyAuthGate(mount, false);
+      return;
+    }
     const btn = e.target.closest('[data-assign-captain]');
     if (!btn || !client?.socket?.emit) return;
     client.socket.emit('admin:assign_captain', {

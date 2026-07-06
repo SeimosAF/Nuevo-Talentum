@@ -23,19 +23,16 @@
 
       <section id="captain-feed" class="card panel" data-tab-panel data-tab="feed">
         <h2>Revisión</h2>
+        <p>Selecciona múltiples envíos, marca decisión por cada uno y envía el lote.</p>
         <div data-fragment-list><p>Sin envíos para revisar.</p></div>
+        <button type="button" data-send-batch>Enviar lote</button>
         <p data-fragment-status aria-live="polite"></p>
       </section>
 
       <section id="captain-attack" class="card panel" data-tab-panel data-tab="attack" hidden>
         <h2>Ataque</h2>
         <div data-brute-force-display></div>
-        <p data-selected-fragment>Ningún envío seleccionado.</p>
-        <div class="stack">
-          <button type="button" data-review-approve>Aprobar</button>
-          <button type="button" data-review-reject>Rechazar</button>
-        </div>
-        <p data-fragment-submit-status aria-live="polite"></p>
+        <p>El resultado de cada revisión se reflejará tras enviar el lote.</p>
       </section>
 
       <section id="captain-status" class="card panel" data-tab-panel data-tab="status" hidden>

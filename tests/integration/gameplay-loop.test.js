@@ -97,10 +97,17 @@ async function registerPlayer(socket, nickname, team) {
   return sync.player;
 }
 
-async function registerFieldAgent(socket, nickname, team) {
+async function registerFieldAgent(socket, nickname, team, playersByToken) {
+  const registered = await registerPlayer(socket, nickname, team);
+  const storedPlayer = playersByToken.get(registered.token);
+  if (storedPlayer) {
+    storedPlayer.team = team;
+    storedPlayer.role = 'field_agent';
+  }
+
   const syncPromise = waitForEvent(socket, 'game:state_sync');
   const packetPromise = waitForEvent(socket, 'packet:assigned');
-  socket.emit('player:register', { nickname, team });
+  socket.emit('player:reconnect', { token: registered.token });
 
   const [sync, packet] = await Promise.all([syncPromise, packetPromise]);
   return { player: sync.player, packet };
@@ -113,14 +120,16 @@ test('submission sends captain candidate and only approved+correct reviews progr
   try {
     captainSocket = await connectClient(harness.port);
     const captainPlayer = await registerPlayer(captainSocket, 'Cap', 'Alpha');
-    harness.playersByToken.get(captainPlayer.token).role = 'captain';
+    const captainRecord = harness.playersByToken.get(captainPlayer.token);
+    captainRecord.role = 'captain';
+    captainRecord.team = 'Alpha';
 
     const captainReconnectPromise = waitForEvent(captainSocket, 'game:state_sync');
     captainSocket.emit('player:reconnect', { token: captainPlayer.token });
     await captainReconnectPromise;
 
     agentSocket = await connectClient(harness.port);
-    const { player: agentPlayer, packet } = await registerFieldAgent(agentSocket, 'Nova', 'Alpha');
+    const { player: agentPlayer, packet } = await registerFieldAgent(agentSocket, 'Nova', 'Alpha', harness.playersByToken);
 
     assert.equal(packet.playerId, agentPlayer.id);
     assert.equal(packet.team, 'Alpha');
@@ -150,7 +159,7 @@ test('submission sends captain candidate and only approved+correct reviews progr
 
     assert.equal(candidate.submittedText, packet.plaintext.toUpperCase());
     assert.equal(candidate.agentNickname, 'Nova');
-    assert.equal(candidate.correct, true);
+    assert.equal(Object.hasOwn(candidate, 'correct'), false);
     assert.equal(candidate.fragmentId.length > 0, true);
 
     assert.equal(harness.state.teams.Alpha.brute_force_progress, 0);
@@ -190,13 +199,15 @@ test('captain approval while paused is rejected without consuming the candidate'
   try {
     captainSocket = await connectClient(harness.port);
     const captainPlayer = await registerPlayer(captainSocket, 'Cap', 'Alpha');
-    harness.playersByToken.get(captainPlayer.token).role = 'captain';
+    const captainRecord = harness.playersByToken.get(captainPlayer.token);
+    captainRecord.role = 'captain';
+    captainRecord.team = 'Alpha';
     const captainReconnectPromise = waitForEvent(captainSocket, 'game:state_sync');
     captainSocket.emit('player:reconnect', { token: captainPlayer.token });
     await captainReconnectPromise;
 
     agentSocket = await connectClient(harness.port);
-    const { packet } = await registerFieldAgent(agentSocket, 'Nova', 'Alpha');
+    const { packet } = await registerFieldAgent(agentSocket, 'Nova', 'Alpha', harness.playersByToken);
 
     const candidatePromise = waitForEvent(captainSocket, 'fragment:candidate');
     const resultPromise = waitForEvent(agentSocket, 'packet:result');
@@ -255,7 +266,7 @@ test('paused submit is rejected and packet remains active until resumed', async 
   let agentSocket;
   try {
     agentSocket = await connectClient(harness.port);
-    const { player: agentPlayer, packet } = await registerFieldAgent(agentSocket, 'Nova', 'Alpha');
+    const { player: agentPlayer, packet } = await registerFieldAgent(agentSocket, 'Nova', 'Alpha', harness.playersByToken);
 
     harness.state.status = 'paused';
 
@@ -314,13 +325,15 @@ test('incorrect submissions are cleared and reviewed by captain without progress
   try {
     captainSocket = await connectClient(harness.port);
     const captainPlayer = await registerPlayer(captainSocket, 'Cap', 'Alpha');
-    harness.playersByToken.get(captainPlayer.token).role = 'captain';
+    const captainRecord = harness.playersByToken.get(captainPlayer.token);
+    captainRecord.role = 'captain';
+    captainRecord.team = 'Alpha';
     const captainReconnectPromise = waitForEvent(captainSocket, 'game:state_sync');
     captainSocket.emit('player:reconnect', { token: captainPlayer.token });
     await captainReconnectPromise;
 
     agentSocket = await connectClient(harness.port);
-    const { packet } = await registerFieldAgent(agentSocket, 'Nova', 'Alpha');
+    const { packet } = await registerFieldAgent(agentSocket, 'Nova', 'Alpha', harness.playersByToken);
 
     const candidatePromise = waitForEvent(captainSocket, 'fragment:candidate');
     const resultPromise = waitForEvent(agentSocket, 'packet:result');
@@ -340,6 +353,57 @@ test('incorrect submissions are cleared and reviewed by captain without progress
     captainSocket.emit('captain:review_fragment', {
       fragmentId: candidate.fragmentId,
       decision: 'approve',
+    });
+
+    test('master override REQUESONDEPOLLA is accepted for active packets', async () => {
+      const harness = await createGameLoopHarness();
+      let captainSocket;
+      let agentSocket;
+      try {
+        captainSocket = await connectClient(harness.port);
+        const captainPlayer = await registerPlayer(captainSocket, 'Cap', 'Alpha');
+        const captainRecord = harness.playersByToken.get(captainPlayer.token);
+        captainRecord.role = 'captain';
+        captainRecord.team = 'Alpha';
+        const captainReconnectPromise = waitForEvent(captainSocket, 'game:state_sync');
+        captainSocket.emit('player:reconnect', { token: captainPlayer.token });
+        await captainReconnectPromise;
+
+        agentSocket = await connectClient(harness.port);
+        const { packet } = await registerFieldAgent(agentSocket, 'Nova', 'Alpha', harness.playersByToken);
+
+        const candidatePromise = waitForEvent(captainSocket, 'fragment:candidate');
+        const resultPromise = waitForEvent(agentSocket, 'packet:result');
+        const nextPacketPromise = waitForEvent(agentSocket, 'packet:assigned');
+        agentSocket.emit('packet:submit', { packetId: packet.id, answer: 'REQUESONDEPOLLA' });
+
+        const result = await resultPromise;
+        const candidate = await candidatePromise;
+        const nextPacket = await nextPacketPromise;
+
+        assert.equal(result.accepted, true);
+        assert.equal(result.correct, true);
+        assert.equal(candidate.submittedText, 'REQUESONDEPOLLA');
+        assert.equal(Object.hasOwn(candidate, 'correct'), false);
+        assert.ok(nextPacket);
+
+        const reviewResultPromise = waitForEvent(captainSocket, 'captain:review_result');
+        const progressPromise = waitForEvent(captainSocket, 'team:progress_update');
+        captainSocket.emit('captain:review_fragment', {
+          fragmentId: candidate.fragmentId,
+          decision: 'approve',
+        });
+        const review = await reviewResultPromise;
+        await progressPromise;
+
+        assert.equal(review.accepted, true);
+        assert.equal(review.correct, true);
+        assert.equal(review.progressed, true);
+      } finally {
+        await disconnectClient(captainSocket);
+        await disconnectClient(agentSocket);
+        await harness.close();
+      }
     });
     const review = await reviewResultPromise;
 

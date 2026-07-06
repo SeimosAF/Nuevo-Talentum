@@ -286,3 +286,170 @@ test('field agent controller shows winner/loser ending result', () => {
     globalThis.__NUEVO_TALENTUM_PLAYER__ = originalPlayer;
   }
 });
+
+test('field agent hides caesar controls for atbash packets', () => {
+  const originalWindow = globalThis.window;
+  const originalStorage = globalThis.localStorage;
+  const originalPlayer = globalThis.__NUEVO_TALENTUM_PLAYER__;
+  const fakeSocket = createFakeSocket();
+
+  const missionPanel = createPanel();
+  const packetPanel = createPanel();
+  const cipherPanel = createPanel();
+  const caesarControls = { hidden: false };
+  const mount = {
+    dataset: {},
+    querySelectorAll(selector) {
+      if (selector === 'section' || selector === '.panel' || selector === '.card.panel') {
+        return [missionPanel, packetPanel, cipherPanel];
+      }
+      return [];
+    },
+    querySelector(selector) {
+      if (selector === '[data-caesar-controls]') {
+        return caesarControls;
+      }
+      return null;
+    },
+  };
+  const document = {
+    querySelector(selector) {
+      return selector === '[data-field-agent-app]' ? mount : null;
+    },
+  };
+
+  try {
+    globalThis.localStorage = createMemoryStorage({
+      'nuevo-talentum:socket-token': 'stored-token',
+    });
+    globalThis.window = {
+      io: () => fakeSocket,
+      location: {
+        origin: 'http://127.0.0.1:3000',
+        replace() {},
+      },
+    };
+    globalThis.__NUEVO_TALENTUM_PLAYER__ = null;
+
+    bootFieldAgentController(document);
+    fakeSocket.emit('game:state_sync', {
+      state: { status: 'active' },
+      player: {
+        id: 'agent-1',
+        role: 'field_agent',
+        team: 'Alpha',
+        token: 'fresh-token',
+      },
+    });
+
+    fakeSocket.emit('packet:assigned', {
+      id: 'packet-c',
+      team: 'Alpha',
+      playerId: 'agent-1',
+      cipher_type: 'caesar',
+      cipher_key: '2',
+      ciphertext: 'JQNC',
+      plaintext: 'hola',
+    });
+    assert.equal(caesarControls.hidden, false);
+
+    fakeSocket.emit('packet:assigned', {
+      id: 'packet-a',
+      team: 'Alpha',
+      playerId: 'agent-1',
+      cipher_type: 'atbash',
+      cipher_key: null,
+      ciphertext: 'SLOZ',
+      plaintext: 'hola',
+    });
+    assert.equal(caesarControls.hidden, true);
+  } finally {
+    globalThis.window = originalWindow;
+    globalThis.localStorage = originalStorage;
+    globalThis.__NUEVO_TALENTUM_PLAYER__ = originalPlayer;
+  }
+});
+
+test('field agent clears token and redirects 6s after game end', () => {
+  const originalWindow = globalThis.window;
+  const originalStorage = globalThis.localStorage;
+  const originalPlayer = globalThis.__NUEVO_TALENTUM_PLAYER__;
+  const originalSetTimeout = globalThis.setTimeout;
+  const originalClearTimeout = globalThis.clearTimeout;
+  const fakeSocket = createFakeSocket();
+  let redirectedTo = null;
+  let timeoutDelay = null;
+  let timeoutHandler = null;
+
+  const missionPanel = createPanel();
+  const packetPanel = createPanel();
+  const cipherPanel = createPanel();
+  const endingPanel = { dataset: {}, textContent: '', hidden: true };
+  const mount = {
+    dataset: {},
+    querySelectorAll(selector) {
+      if (selector === 'section' || selector === '.panel' || selector === '.card.panel') {
+        return [missionPanel, packetPanel, cipherPanel];
+      }
+      return [];
+    },
+    querySelector(selector) {
+      if (selector === '[data-ending-screen]') return endingPanel;
+      return null;
+    },
+  };
+  const document = {
+    querySelector(selector) {
+      return selector === '[data-field-agent-app]' ? mount : null;
+    },
+  };
+
+  try {
+    globalThis.localStorage = createMemoryStorage({
+      'nuevo-talentum:socket-token': 'stored-token',
+    });
+    globalThis.setTimeout = (handler, delay) => {
+      timeoutHandler = handler;
+      timeoutDelay = delay;
+      return 1;
+    };
+    globalThis.clearTimeout = () => {};
+    globalThis.window = {
+      io: () => fakeSocket,
+      location: {
+        origin: 'http://127.0.0.1:3000',
+        replace(path) {
+          redirectedTo = path;
+        },
+      },
+    };
+    globalThis.__NUEVO_TALENTUM_PLAYER__ = null;
+
+    bootFieldAgentController(document);
+    fakeSocket.emit('game:state_sync', {
+      state: { status: 'active' },
+      player: {
+        id: 'agent-1',
+        role: 'field_agent',
+        team: 'Alpha',
+        token: 'fresh-token',
+      },
+    });
+
+    fakeSocket.emit('game:ended', { winnerTeam: 'Omega' });
+    assert.equal(timeoutDelay, 6000);
+    assert.equal(typeof timeoutHandler, 'function');
+    assert.equal(endingPanel.hidden, false);
+    assert.equal(mount.dataset.endResult, 'lose');
+
+    timeoutHandler();
+    assert.equal(globalThis.localStorage.getItem('nuevo-talentum:socket-token'), null);
+    assert.equal(redirectedTo, '/');
+  } finally {
+    globalThis.window = originalWindow;
+    globalThis.localStorage = originalStorage;
+    globalThis.__NUEVO_TALENTUM_PLAYER__ = originalPlayer;
+    globalThis.setTimeout = originalSetTimeout;
+    globalThis.clearTimeout = originalClearTimeout;
+  }
+});

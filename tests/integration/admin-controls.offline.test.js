@@ -86,9 +86,9 @@ async function createAdminHarness(adminAuthKey = 'dev-admin') {
   };
 }
 
-async function registerPlayer(socket, nickname, team) {
+async function registerPlayer(socket, nickname) {
   const syncPromise = waitForEvent(socket, 'game:state_sync');
-  socket.emit('player:register', { nickname, team });
+  socket.emit('player:register', { nickname });
   const sync = await syncPromise;
   return sync.player;
 }
@@ -97,12 +97,6 @@ async function authenticateAdmin(socket, key = 'dev-admin') {
   const authPromise = waitForEvent(socket, 'admin:authenticated');
   socket.emit('admin:authenticate', { key });
   await authPromise;
-}
-
-async function assignCaptain(adminSocket, playerSocket, playerId, teamId) {
-  const syncPromise = waitForEvent(playerSocket, 'game:state_sync');
-  adminSocket.emit('admin:assign_captain', { playerId, teamId });
-  await syncPromise;
 }
 
 test('offline players do not receive active packets on admin:start', async () => {
@@ -118,29 +112,23 @@ test('offline players do not receive active packets on admin:start', async () =>
 
     await authenticateAdmin(adminSocket);
 
-    // Register two players in Alpha; we'll disconnect one to simulate offline
-    const onlinePlayer = await registerPlayer(alphaOnlineSocket, 'Alpha Online', 'Alpha');
-    const offlinePlayer = await registerPlayer(alphaOfflineSocket, 'Alpha Offline', 'Alpha');
-
-    // Make the other team valid by adding a captain there too
+    const onlinePlayer = await registerPlayer(alphaOnlineSocket, 'Alpha Online');
+    const offlinePlayer = await registerPlayer(alphaOfflineSocket, 'Alpha Offline');
     const omegaSocket = await connectClient(harness.port);
-    const omegaPlayer = await registerPlayer(omegaSocket, 'Omega One', 'Omega');
+    await registerPlayer(omegaSocket, 'Omega One');
 
-    // Assign captains
-    await assignCaptain(adminSocket, alphaOnlineSocket, onlinePlayer.id, 'Alpha');
-    await assignCaptain(adminSocket, omegaSocket, omegaPlayer.id, 'Omega');
-
-    // Disconnect the offline player before starting the game
     await disconnectClient(alphaOfflineSocket);
 
-    // Start the game
     const started = waitForEvent(adminSocket, 'game:started');
     adminSocket.emit('admin:start');
     await started;
+    await new Promise(resolve => setTimeout(resolve, 120));
 
-    // Ensure no active packet exists for the offline player
     const hasPacketForOffline = [...harness.state.activePackets.values()].some(p => p.playerId === offlinePlayer.id);
     assert.equal(hasPacketForOffline, false);
+    const onlinePlayerAfterStart = harness.playersByToken.get(onlinePlayer.token);
+    const hasPacketForOnline = [...harness.state.activePackets.values()].some(p => p.playerId === onlinePlayer.id);
+    assert.equal(hasPacketForOnline, onlinePlayerAfterStart?.role === 'field_agent');
 
     await disconnectClient(omegaSocket);
   } finally {

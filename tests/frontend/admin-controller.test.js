@@ -549,3 +549,69 @@ test('admin state updates render winner summary when game is ended', () => {
     globalThis.localStorage = originalStorage;
   }
 });
+
+test('admin gate keeps controls hidden and inert until authentication', () => {
+  const originalWindow = globalThis.window;
+  const originalStorage = globalThis.localStorage;
+
+  const fakeSocket = createFakeSocket();
+  const statusElement = { textContent: '' };
+  const gate = { hidden: false };
+  const content = { hidden: false };
+  const startButton = {
+    dataset: { adminAction: 'start' },
+    addEventListener(event, handler) {
+      this[`on${event}`] = handler;
+    },
+  };
+
+  const mount = {
+    dataset: { activeTab: 'players' },
+    querySelectorAll(selector) {
+      if (selector === '[data-tab]' || selector === '[data-tab-panel]' || selector === '[data-threshold-level]') {
+        return [];
+      }
+      if (selector === '[data-admin-action]') {
+        return [startButton];
+      }
+      return [];
+    },
+    querySelector(selector) {
+      if (selector === '[data-admin-status]') return statusElement;
+      if (selector === '[data-admin-gate]') return gate;
+      if (selector === '[data-admin-content]') return content;
+      return null;
+    },
+  };
+  const document = {
+    querySelector(selector) {
+      return selector === '[data-admin-app]' ? mount : null;
+    },
+  };
+
+  try {
+    globalThis.localStorage = createMemoryStorage({});
+    globalThis.window = {
+      io: () => fakeSocket,
+      location: { origin: 'http://127.0.0.1:3000' },
+    };
+
+    bootAdminController(document);
+    assert.equal(gate.hidden, false);
+    assert.equal(content.hidden, true);
+
+    if (typeof startButton.onclick === 'function') startButton.onclick();
+    assert.equal(fakeSocket.emitted.some(entry => entry.event === 'admin:start'), false);
+    assert.equal(statusElement.textContent, 'no autorizado');
+
+    fakeSocket.emit('admin:authenticated', { authorized: true });
+    assert.equal(gate.hidden, true);
+    assert.equal(content.hidden, false);
+
+    if (typeof startButton.onclick === 'function') startButton.onclick();
+    assert.equal(fakeSocket.emitted.some(entry => entry.event === 'admin:start'), true);
+  } finally {
+    globalThis.window = originalWindow;
+    globalThis.localStorage = originalStorage;
+  }
+});

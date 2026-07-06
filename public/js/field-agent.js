@@ -69,6 +69,8 @@ export function bootFieldAgentController(root = globalThis.document) {
 
   const panels = resolvePanels(mount);
   const endingPanel = mount.querySelector?.('[data-ending-screen]');
+  let answerInputRef = null;
+  let endResetTimer = null;
 
   // Use dedicated display sub-containers when present (browser) so components
   // don't wipe the slider / answer input / submit button. Fall back to the
@@ -81,7 +83,14 @@ export function bootFieldAgentController(root = globalThis.document) {
     spectrum: createSpectrumAnalyzer(spectrumContainer),
     packetDisplay: createPacketDisplay(packetContainer),
     caesar: createCaesarWheel(cipherContainer),
-    atbash: createAtbashGrid(cipherContainer),
+    atbash: createAtbashGrid(cipherContainer, {
+      onAnswerChange(nextAnswer) {
+        state.answer = nextAnswer;
+        if (answerInputRef) {
+          answerInputRef.value = nextAnswer;
+        }
+      },
+    }),
     vigenere: createVigenereRack(cipherContainer),
   };
 
@@ -111,6 +120,12 @@ export function bootFieldAgentController(root = globalThis.document) {
     return component;
   }
 
+  function syncCaesarControls() {
+    const caesarControls = mount.querySelector?.('[data-caesar-controls]');
+    if (!caesarControls) return;
+    caesarControls.hidden = state.currentPacket?.cipher_type !== 'caesar';
+  }
+
   function syncPacketPanel() {
     const revealed = components.spectrum.isLocked();
     components.packetDisplay.render(state.currentPacket, { revealed });
@@ -121,12 +136,14 @@ export function bootFieldAgentController(root = globalThis.document) {
       components.spectrum.reset();
       components.packetDisplay.render(null);
       syncCipherPanel();
+      syncCaesarControls();
       updateMountState(mount, state, components);
       return;
     }
 
     syncPacketPanel();
     syncCipherPanel();
+    syncCaesarControls();
     updateMountState(mount, state, components);
   }
 
@@ -210,6 +227,7 @@ export function bootFieldAgentController(root = globalThis.document) {
   // Wire spectrum slider and answer submission
   const slider = mount.querySelector('[data-spectrum-slider]');
   const answerInput = mount.querySelector('[data-cipher-answer]');
+  answerInputRef = answerInput;
   const submitBtn = mount.querySelector('[data-submit-answer]');
   const feedbackEl = mount.querySelector('[data-submit-feedback]');
   const caesarDial = mount.querySelector('[data-caesar-shift-dial]');
@@ -306,6 +324,10 @@ export function bootFieldAgentController(root = globalThis.document) {
     });
 
     client.socket.on('game:started', () => {
+      if (endResetTimer) {
+        clearTimeout(endResetTimer);
+        endResetTimer = null;
+      }
       state.status = 'active';
       state.endResult = '';
       if (endingPanel) {
@@ -336,9 +358,26 @@ export function bootFieldAgentController(root = globalThis.document) {
       renderEndingPanel(endingPanel, state.player, winnerTeam);
       updateMountState(mount, state, components);
       syncAll();
+
+      if (state.player?.role !== 'admin') {
+        if (endResetTimer) {
+          clearTimeout(endResetTimer);
+        }
+        endResetTimer = setTimeout(() => {
+          setStoredToken(null);
+          state.currentPacket = null;
+          state.answer = '';
+          state.endResult = '';
+          redirectTo('/');
+        }, 6000);
+      }
     });
 
     client.socket.on('game:reset', () => {
+      if (endResetTimer) {
+        clearTimeout(endResetTimer);
+        endResetTimer = null;
+      }
       state.currentPacket = null;
       state.answer = '';
       state.endResult = '';

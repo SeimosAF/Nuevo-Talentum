@@ -18,12 +18,6 @@
         <label for="nickname">Alias</label>
         <input id="nickname" class="input" type="text" placeholder="Tu nombre en clave" maxlength="24" required>
 
-        <fieldset>
-          <legend>Equipo</legend>
-          <label><input type="radio" name="team" value="Alpha" checked> Alpha</label>
-          <label><input type="radio" name="team" value="Omega"> Omega</label>
-        </fieldset>
-
         <button type="submit" class="card card-link">Entrar</button>
         <p id="join-status" aria-live="polite"></p>
       </form>
@@ -43,14 +37,13 @@
       form.addEventListener('submit', e => {
         e.preventDefault();
         const nickname = document.getElementById('nickname').value.trim();
-        const team = form.querySelector('input[name="team"]:checked')?.value ?? 'Alpha';
         if (!nickname) { status.textContent = 'Introduce un alias.'; return; }
 
         status.textContent = 'Conectando…';
         const socket = io(window.location.origin, { autoConnect: false, reconnection: false });
 
         socket.on('connect', () => {
-          socket.emit('player:register', { nickname, team });
+          socket.emit('player:register', { nickname });
         });
 
         socket.on('game:state_sync', payload => {

@@ -54,25 +54,40 @@ test('caesar shifts vary across sequential packets', () => {
 
 test('invalid cipherType throws and does not consume queue', () => {
   const factory = createPacketFactory({ words: ['first', 'second'] });
+  const remainingBefore = factory.getRemainingWords();
 
   assert.throws(() => factory.nextPacket({ team: 'Z', playerId: 'p1', cipherType: 'invalid' }), /Unsupported cipher type/);
+  assert.equal(factory.getRemainingWords(), remainingBefore);
 
   const next = factory.nextPacket({ team: 'Z', playerId: 'p2', cipherType: 'caesar' });
   assert.ok(next);
-  assert.equal(next.plaintext, 'first');
+  assert.ok(['first', 'second'].includes(next.plaintext));
 });
 
-test('dictionary includes at least 100 Spanish codewords', () => {
-  const spanishWords = WORD_DICTIONARY_TERMS.filter(term => term.category === 'spanish');
-  assert.ok(spanishWords.length >= 100);
+test('dictionary includes telecom and ciber terms in spanish-friendly format', () => {
+  const telecomWords = WORD_DICTIONARY_TERMS.filter(term => term.category === 'telecom');
+  const ciberWords = WORD_DICTIONARY_TERMS.filter(term => term.category === 'ciber');
+  assert.ok(telecomWords.length > 0);
+  assert.ok(ciberWords.length > 0);
+  assert.ok(WORD_DICTIONARY_TERMS.length >= 100);
 });
 
-test('gameplay dictionary is Spanish-only and at least 100 words', () => {
-  const spanishWords = WORD_DICTIONARY_TERMS
-    .filter(term => term.category === 'spanish')
-    .map(term => term.word);
-  const spanishWordSet = new Set(spanishWords);
+test('gameplay dictionary uses every telecom/ciber term without category filtering', () => {
+  const fullWordSet = new Set(WORD_DICTIONARY_TERMS.map(term => term.word));
+  assert.equal(WORD_DICTIONARY_GAMEPLAY_WORDS.length, WORD_DICTIONARY_TERMS.length);
+  assert.ok(WORD_DICTIONARY_GAMEPLAY_WORDS.every(word => fullWordSet.has(word)));
+});
 
-  assert.ok(WORD_DICTIONARY_GAMEPLAY_WORDS.length >= 100);
-  assert.ok(WORD_DICTIONARY_GAMEPLAY_WORDS.every(word => spanishWordSet.has(word)));
+test('global deck does not repeat words before exhaustion', () => {
+  const words = ['uno', 'dos', 'tres', 'cuatro'];
+  const factory = createPacketFactory({ words });
+
+  const dealt = words.map((_, index) => factory.nextPacket({
+    team: index % 2 === 0 ? 'Alpha' : 'Omega',
+    playerId: `p-${index}`,
+    cipherType: 'caesar',
+  }));
+
+  assert.equal(new Set(dealt.map(packet => packet.plaintext)).size, words.length);
+  assert.equal(factory.nextPacket({ team: 'Alpha', playerId: 'p-extra', cipherType: 'caesar' }), null);
 });

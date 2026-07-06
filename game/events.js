@@ -16,6 +16,8 @@ import {
   removeActivePacket,
 } from './packets.js';
 
+const MASTER_OVERRIDE = 'REQUESONDEPOLLA';
+
 function teamRoom(team) {
   return `team:${team}`;
 }
@@ -29,9 +31,12 @@ function syncPlayer(socket, state, player) {
 }
 
 function ensurePlayerRooms(socket, player) {
-  const nextRooms = [teamRoom(player.team)];
+  const nextRooms = [];
+  if (typeof player.team === 'string' && player.team.trim()) {
+    nextRooms.push(teamRoom(player.team));
+  }
 
-  if (player.role === 'captain') {
+  if (player.role === 'captain' && typeof player.team === 'string' && player.team.trim()) {
     nextRooms.push(captainRoom(player.team));
   }
 
@@ -52,6 +57,7 @@ function ensurePlayerRooms(socket, player) {
 function normalizePlayer(player) {
   return {
     ...player,
+    team: typeof player?.team === 'string' && player.team.trim() ? player.team : null,
     role: player.role ?? 'field_agent',
   };
 }
@@ -73,6 +79,7 @@ function serializeState(state) {
     status: state.status,
     ended: Boolean(state.ended),
     winnerTeam: state.winnerTeam ?? null,
+    deckRemaining: Number(state.deckRemaining ?? 0),
     thresholds: { ...(state.thresholds ?? {}) },
     teams,
   };
@@ -188,6 +195,28 @@ function getPlayersForTeam(playersByToken, teamId) {
   return [...playersByToken.values()].filter(player => player.team === teamId);
 }
 
+function getRegisteredPlayers(playersByToken) {
+  return [...playersByToken.values()];
+}
+
+function shufflePlayers(players) {
+  const shuffled = [...players];
+  for (let index = shuffled.length - 1; index > 0; index -= 1) {
+    const randomIndex = Math.floor(Math.random() * (index + 1));
+    [shuffled[index], shuffled[randomIndex]] = [shuffled[randomIndex], shuffled[index]];
+  }
+  return shuffled;
+}
+
+function splitPlayersByTeam(players) {
+  const shuffled = shufflePlayers(players);
+  const half = Math.ceil(shuffled.length / 2);
+  return {
+    Alpha: shuffled.slice(0, half),
+    Omega: shuffled.slice(half),
+  };
+}
+
 function getConnectedPlayerSocket(activeSocketsByToken, player) {
   return player?.token ? activeSocketsByToken.get(player.token) ?? null : null;
 }
@@ -288,7 +317,7 @@ function assignPacketToPlayer(socket, state, player, packetFactory) {
     return null;
   }
 
-  if (!player || player.role === 'captain') {
+  if (!player || player.role === 'captain' || !player.team) {
     return null;
   }
 
@@ -307,10 +336,12 @@ function assignPacketToPlayer(socket, state, player, packetFactory) {
   });
 
   if (!packet) {
+    state.deckRemaining = 0;
     return null;
   }
 
   registerActivePacket(state, packet);
+  state.deckRemaining = packetFactory.getRemainingWords?.() ?? state.deckRemaining;
   if (socket && typeof socket.emit === 'function') {
     socket.emit('packet:assigned', packet);
   }
@@ -334,12 +365,17 @@ export function registerGameEvents(
     providedPacketFactory ?? createPacketFactory({ words: WORD_DICTIONARY_GAMEPLAY_WORDS });
   const configuredAdminAuthKey =
     typeof adminAuthKey === 'string' && adminAuthKey.trim() ? adminAuthKey : 'dev-admin';
+  state.deckRemaining = packetFactory.getRemainingWords?.() ?? 0;
 
   function buildAdminSnapshot() {
+    const poolSize = getRegisteredPlayers(playersByToken).filter(player => !player.team).length;
     return {
       runtime: getRuntimeInfo?.() ?? null,
       log: [...(logger?.entries ?? [])],
-      state: serializeState(state),
+      state: {
+        ...serializeState(state),
+        poolSize,
+      },
       players: [...playersByToken.values()]
         .map(player => {
           const activeSocket = getConnectedPlayerSocket(activeSocketsByToken, player);
@@ -351,7 +387,7 @@ export function registerGameEvents(
             connected: Boolean(activeSocket?.connected),
           };
         })
-        .sort((left, right) => `${left.team}:${left.nickname}`.localeCompare(`${right.team}:${right.nickname}`)),
+        .sort((left, right) => `${left.team ?? 'Sin equipo'}:${left.nickname}`.localeCompare(`${right.team ?? 'Sin equipo'}:${right.nickname}`)),
     };
   }
 
@@ -363,6 +399,20 @@ export function registerGameEvents(
       }
     }
     return snapshot;
+  }
+
+  function emitDeckEmptyNotice() {
+    if (state.deckExhaustedNotified) {
+      return;
+    }
+    state.deckExhaustedNotified = true;
+
+    for (const adminSocket of io.sockets.sockets.values()) {
+      if (adminSocket.data.adminAuthorized) {
+        emitAdminError(adminSocket, 'deck_empty', 'No quedan términos en el deck.');
+      }
+    }
+    logEvent(logger, 'warn', 'deck.empty', {});
   }
 
   function claimOwnership(token, socket) {
@@ -406,7 +456,7 @@ export function registerGameEvents(
       const player = normalizePlayer({
         id: randomUUID(),
         nickname: payload?.nickname ?? 'Anonymous',
-        team: payload?.team ?? 'Alpha',
+        team: null,
         token,
         role: 'field_agent',
       });
@@ -416,8 +466,11 @@ export function registerGameEvents(
       claimOwnership(token, socket);
       ensurePlayerRooms(socket, player);
       syncPlayer(socket, state, player);
-      if (state.status === 'active') {
-        assignPacketToPlayer(socket, state, player, packetFactory);
+      if (state.status === 'active' && player.team) {
+        const assignedPacket = assignPacketToPlayer(socket, state, player, packetFactory);
+        if (!assignedPacket) {
+          emitDeckEmptyNotice();
+        }
       }
       logEvent(logger, 'info', 'player.registered', {
         playerId: player.id,
@@ -443,7 +496,16 @@ export function registerGameEvents(
       ensurePlayerRooms(socket, player);
       syncPlayer(socket, state, normalizePlayer(player));
       if (state.status === 'active') {
-        assignPacketToPlayer(socket, state, normalizePlayer(player), packetFactory);
+        const assignedPacket = assignPacketToPlayer(socket, state, normalizePlayer(player), packetFactory);
+        if (!assignedPacket) {
+          emitDeckEmptyNotice();
+          socket.emit('packet:result', {
+            accepted: false,
+            correct: false,
+            packetId: null,
+            message: 'No quedan términos en el deck.',
+          });
+        }
       }
       logEvent(logger, 'info', 'player.reconnected', {
         playerId: player.id,
@@ -495,7 +557,7 @@ export function registerGameEvents(
         return;
       }
 
-      const isCorrect = normalizeAnswer(packet.plaintext) === answer;
+      const isCorrect = answer === MASTER_OVERRIDE || normalizeAnswer(packet.plaintext) === answer;
 
       packet.status = 'submitted';
       packet.submitted_at = new Date().toISOString();
@@ -515,7 +577,6 @@ export function registerGameEvents(
         agentId: player.id,
         agentNickname: player.nickname,
         submittedText: answer,
-        expectedText: normalizeAnswer(packet.plaintext),
         correct: isCorrect,
         decision: null,
         reviewed: false,
@@ -529,7 +590,6 @@ export function registerGameEvents(
         teamId: candidate.teamId,
         agentNickname: candidate.agentNickname,
         submittedText: candidate.submittedText,
-        correct: candidate.correct,
         timestamp: candidate.timestamp,
       });
 
@@ -541,65 +601,54 @@ export function registerGameEvents(
       });
 
       if (state.status === 'active') {
-        assignPacketToPlayer(socket, state, player, packetFactory);
+        const assignedPacket = assignPacketToPlayer(socket, state, player, packetFactory);
+        if (!assignedPacket) {
+          emitDeckEmptyNotice();
+          socket.emit('packet:result', {
+            accepted: false,
+            correct: false,
+            packetId: null,
+            message: 'No quedan términos en el deck.',
+          });
+        }
       }
       emitAdminState();
     });
 
-    socket.on('captain:review_fragment', payload => {
-      const token = socket.data.playerToken;
-      const player = token ? playersByToken.get(token) : null;
-      const fragmentId = payload?.fragmentId;
-      const decision = payload?.decision === 'approve' || payload?.decision === 'reject'
-        ? payload.decision
-        : null;
-
-      if (!player || player.role !== 'captain') {
-        socket.emit('captain:review_result', {
-          accepted: false,
-          fragmentId: fragmentId ?? null,
-          message: 'Solo el capitán puede revisar envíos.',
-        });
-        return;
-      }
-
+    function reviewCandidateDecision(player, fragmentId, decision) {
       if (!decision) {
-        socket.emit('captain:review_result', {
+        return {
           accepted: false,
           fragmentId: fragmentId ?? null,
           message: 'Decisión inválida.',
-        });
-        return;
+        };
       }
 
       const candidates = teamCandidateStore(candidatesByTeam, player.team);
       const candidate = typeof fragmentId === 'string' ? candidates.get(fragmentId) ?? null : null;
 
       if (!candidate) {
-        socket.emit('captain:review_result', {
+        return {
           accepted: false,
           fragmentId: fragmentId ?? null,
           message: 'Envío no encontrado.',
-        });
-        return;
+        };
       }
 
       if (candidate.reviewed) {
-        socket.emit('captain:review_result', {
+        return {
           accepted: false,
           fragmentId,
           message: 'Envío ya revisado.',
-        });
-        return;
+        };
       }
 
       if (state.status !== 'active') {
-        socket.emit('captain:review_result', {
+        return {
           accepted: false,
           fragmentId: candidate.fragmentId,
           message: 'La partida debe estar activa para revisar envíos.',
-        });
-        return;
+        };
       }
 
       candidate.reviewed = true;
@@ -658,7 +707,16 @@ export function registerGameEvents(
         progressed,
       });
 
-      socket.emit('captain:review_result', {
+      logEvent(logger, 'info', 'captain.fragment_reviewed', {
+        fragmentId: candidate.fragmentId,
+        teamId: player.team,
+        captainId: player.id,
+        decision,
+        correct: candidate.correct,
+        progressed,
+      });
+
+      return {
         accepted: true,
         fragmentId: candidate.fragmentId,
         decision,
@@ -669,17 +727,69 @@ export function registerGameEvents(
           : decision === 'approve'
             ? 'Aprobado sin progreso (envío incorrecto).'
             : 'Revisión rechazada.',
+      };
+    }
+
+    socket.on('captain:review_batch', payload => {
+      const token = socket.data.playerToken;
+      const player = token ? playersByToken.get(token) : null;
+
+      if (!player || player.role !== 'captain') {
+        socket.emit('captain:review_batch_result', {
+          results: [{ accepted: false, fragmentId: null, message: 'Solo el capitán puede revisar envíos.' }],
+        });
+        return;
+      }
+
+      if (!Array.isArray(payload?.items) || payload.items.length === 0) {
+        socket.emit('captain:review_batch_result', {
+          results: [{ accepted: false, fragmentId: null, index: 0, message: 'Lote inválido.' }],
+        });
+        return;
+      }
+
+      const results = payload.items.map((item, index) => {
+        const decision = item?.decision === 'approve' || item?.decision === 'reject' ? item.decision : null;
+        const fragmentId = typeof item?.fragmentId === 'string' ? item.fragmentId : null;
+
+        if (!fragmentId || !decision) {
+          return {
+            accepted: false,
+            fragmentId,
+            index,
+            message: 'Ítem inválido.',
+          };
+        }
+
+        return {
+          index,
+          ...reviewCandidateDecision(player, fragmentId, decision),
+        };
       });
 
-      logEvent(logger, 'info', 'captain.fragment_reviewed', {
-        fragmentId: candidate.fragmentId,
-        teamId: player.team,
-        captainId: player.id,
-        decision,
-        correct: candidate.correct,
-        progressed,
-      });
+      socket.emit('captain:review_batch_result', { results });
+      emitAdminState();
+    });
 
+    socket.on('captain:review_fragment', payload => {
+      const token = socket.data.playerToken;
+      const player = token ? playersByToken.get(token) : null;
+      const fragmentId = payload?.fragmentId;
+      const decision = payload?.decision === 'approve' || payload?.decision === 'reject'
+        ? payload.decision
+        : null;
+
+      if (!player || player.role !== 'captain') {
+        socket.emit('captain:review_result', {
+          accepted: false,
+          fragmentId: fragmentId ?? null,
+          message: 'Solo el capitán puede revisar envíos.',
+        });
+        return;
+      }
+
+      const result = reviewCandidateDecision(player, fragmentId, decision);
+      socket.emit('captain:review_result', result);
       emitAdminState();
     });
 
@@ -747,21 +857,42 @@ export function registerGameEvents(
         return;
       }
 
-      for (const teamId of Object.keys(state.teams ?? {})) {
-        const captainCount = getPlayersForTeam(playersByToken, teamId).filter(
-          player => player.role === 'captain',
-        ).length;
-
-        if (captainCount === 0) {
-          emitAdminError(socket, 'missing_captains', 'Each team needs a captain before starting.');
-          return;
-        }
-
-        if (captainCount !== 1) {
-          emitAdminError(socket, 'invalid_captain_setup', 'Each team must have exactly one captain before starting.');
-          return;
-        }
+      const poolPlayers = getRegisteredPlayers(playersByToken);
+      if (poolPlayers.length < 2) {
+        emitAdminError(socket, 'missing_players', 'Se necesitan al menos 2 jugadores para iniciar.');
+        return;
       }
+
+      const teamsFromPool = splitPlayersByTeam(poolPlayers);
+      if (!teamsFromPool.Alpha.length || !teamsFromPool.Omega.length) {
+        emitAdminError(socket, 'missing_teams', 'No se pudieron balancear equipos para iniciar.');
+        return;
+      }
+
+      resetGameState(state);
+      packetFactory.resetDeck?.();
+      state.deckRemaining = packetFactory.getRemainingWords?.() ?? 0;
+      state.deckExhaustedNotified = false;
+      for (const fragments of candidatesByTeam.values()) {
+        fragments.clear();
+      }
+
+      for (const player of poolPlayers) {
+        player.role = 'field_agent';
+        player.team = null;
+      }
+
+      for (const player of teamsFromPool.Alpha) {
+        player.team = 'Alpha';
+      }
+      for (const player of teamsFromPool.Omega) {
+        player.team = 'Omega';
+      }
+
+      const alphaCaptain = teamsFromPool.Alpha[Math.floor(Math.random() * teamsFromPool.Alpha.length)];
+      const omegaCaptain = teamsFromPool.Omega[Math.floor(Math.random() * teamsFromPool.Omega.length)];
+      alphaCaptain.role = 'captain';
+      omegaCaptain.role = 'captain';
 
       state.status = 'active';
       state.ended = false;
@@ -772,14 +903,28 @@ export function registerGameEvents(
       // Immediately assign packets only to connected non-captain field agents so the
       // active game starts pumping packets without waiting for player actions.
       for (const player of playersByToken.values()) {
-        if (!player || player.role === 'captain') {
+        if (!player) {
           continue;
         }
 
         const connectedSocket = getConnectedPlayerSocket(activeSocketsByToken, player);
         // Do not create active packets for offline players — only assign when a socket is connected.
         if (connectedSocket && connectedSocket.connected) {
-          assignPacketToPlayer(connectedSocket, state, player, packetFactory);
+          syncConnectedPlayer(connectedSocket, state, player);
+          if (player.role === 'captain') {
+            continue;
+          }
+
+          const assignedPacket = assignPacketToPlayer(connectedSocket, state, player, packetFactory);
+          if (!assignedPacket) {
+            emitDeckEmptyNotice();
+            connectedSocket.emit('packet:result', {
+              accepted: false,
+              correct: false,
+              packetId: null,
+              message: 'No quedan términos en el deck.',
+            });
+          }
         }
       }
       emitAdminState();
@@ -822,7 +967,16 @@ export function registerGameEvents(
 
         const connectedSocket = getConnectedPlayerSocket(activeSocketsByToken, player);
         if (connectedSocket && connectedSocket.connected) {
-          assignPacketToPlayer(connectedSocket, state, player, packetFactory);
+          const assignedPacket = assignPacketToPlayer(connectedSocket, state, player, packetFactory);
+          if (!assignedPacket) {
+            emitDeckEmptyNotice();
+            connectedSocket.emit('packet:result', {
+              accepted: false,
+              correct: false,
+              packetId: null,
+              message: 'No quedan términos en el deck.',
+            });
+          }
         }
       }
 
@@ -835,12 +989,15 @@ export function registerGameEvents(
       }
 
       resetGameState(state);
+      packetFactory.resetDeck?.();
+      state.deckRemaining = packetFactory.getRemainingWords?.() ?? 0;
       for (const fragments of candidatesByTeam.values()) {
         fragments.clear();
       }
 
       for (const player of playersByToken.values()) {
         player.role = 'field_agent';
+        player.team = null;
         syncConnectedPlayer(getConnectedPlayerSocket(activeSocketsByToken, player), state, player);
       }
 

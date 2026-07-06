@@ -58,6 +58,8 @@ export function createGameState({ thresholds } = {}) {
     status: 'lobby',
     ended: false,
     winnerTeam: null,
+    deckRemaining: 0,
+    deckExhaustedNotified: false,
     thresholds: cloneThresholds(thresholds),
     activePackets: new Map(),
     teams: TEAM_NAMES.reduce((acc, name) => {
@@ -71,6 +73,8 @@ export function resetGameState(state) {
   state.status = 'lobby';
   state.ended = false;
   state.winnerTeam = null;
+  state.deckRemaining = 0;
+  state.deckExhaustedNotified = false;
 
   if (state.activePackets instanceof Map) {
     state.activePackets.clear();

@@ -3,14 +3,14 @@ import assert from 'node:assert/strict';
 import { initDatabase } from '../../db/database.js';
 import { seedDictionary } from '../../db/seed.js';
 
-test('seedDictionary inserts >=200 unique words and validates categories, idempotent, case-insensitive uniqueness', () => {
+test('seedDictionary inserts telecom/ciber dictionary terms, idempotent and case-insensitive unique', () => {
   const db = initDatabase(':memory:');
 
   // First run should insert entries
   seedDictionary(db);
 
   const counts = db.prepare("SELECT COUNT(*) AS total, COUNT(DISTINCT lower(word)) AS distinct_lower FROM word_dictionary").get();
-  assert.ok(counts.distinct_lower >= 200, `expected >=200 unique words (case-insensitive), got ${counts.distinct_lower}`);
+  assert.ok(counts.distinct_lower >= 120, `expected >=120 unique words (case-insensitive), got ${counts.distinct_lower}`);
 
   // total rows should equal distinct lower-case words (no case-variants)
   assert.strictEqual(counts.total, counts.distinct_lower, 'COUNT(*) should equal COUNT(DISTINCT lower(word))');
@@ -18,7 +18,7 @@ test('seedDictionary inserts >=200 unique words and validates categories, idempo
   // categories should only be from the allowed set and all required present
   const rows = db.prepare('SELECT DISTINCT category FROM word_dictionary').all();
   const categories = rows.map(r => r.category).sort();
-  const allowed = ['credential', 'command', 'network', 'system', 'spanish'];
+  const allowed = ['telecom', 'ciber'];
   for (const c of categories) {
     assert.ok(allowed.includes(c), `unexpected category: ${c}`);
   }

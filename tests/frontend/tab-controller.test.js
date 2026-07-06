@@ -118,112 +118,6 @@ test('nextTabState switches between captain tabs and falls back safely', () => {
     status: false,
   });
 
-  test('captain feed rendering avoids innerHTML for candidate content', () => {
-    const originalWindow = globalThis.window;
-    const originalStorage = globalThis.localStorage;
-    const originalPlayer = globalThis.__NUEVO_TALENTUM_PLAYER__;
-    const fakeSocket = createFakeSocket();
-    let innerHtmlWrites = 0;
-
-    const fragmentList = createDomNode('div');
-    Object.defineProperty(fragmentList, 'innerHTML', {
-      get() {
-        return '';
-      },
-      set() {
-        innerHtmlWrites += 1;
-      },
-    });
-    const fragmentStatus = createDomNode('p');
-    const selectedFragment = createDomNode('p');
-    const feedPanel = createDomNode('section');
-    const attackPanel = createDomNode('section');
-    const statusPanel = createDomNode('section');
-    const panelParent = {
-      querySelector(selector) {
-        return selector === '[data-tab="attack"]' ? attackPanel : null;
-      },
-    };
-    feedPanel.parentElement = panelParent;
-    feedPanel.setQuery('[data-fragment-list]', fragmentList);
-    feedPanel.setQuery('[data-fragment-status]', fragmentStatus);
-    attackPanel.setQuery('[data-selected-fragment]', selectedFragment);
-
-    const mount = {
-      dataset: { activeTab: 'feed' },
-      querySelectorAll(selector) {
-        if (selector === '[data-tab]') {
-          return [];
-        }
-
-        if (selector === '[data-tab-panel]') {
-          return [feedPanel, attackPanel, statusPanel];
-        }
-
-        return [];
-      },
-      querySelector() {
-        return null;
-      },
-    };
-    const document = {
-      createElement(tagName) {
-        return createDomNode(tagName);
-      },
-      querySelector(selector) {
-        return selector === '[data-captain-app]' ? mount : null;
-      },
-    };
-    feedPanel.ownerDocument = document;
-
-    try {
-      globalThis.localStorage = createMemoryStorage({
-        'nuevo-talentum:socket-token': 'stored-token',
-      });
-      globalThis.window = {
-        io: () => fakeSocket,
-        location: {
-          origin: 'http://127.0.0.1:3000',
-          replace() {},
-        },
-      };
-      globalThis.__NUEVO_TALENTUM_PLAYER__ = null;
-
-      bootCaptainController(document);
-      fakeSocket.emit('game:state_sync', {
-        state: {
-          status: 'active',
-          teams: {
-            Alpha: { level: 1, brute_force_progress: 0, solves: 0 },
-            Omega: { level: 1, brute_force_progress: 0, solves: 0 },
-          },
-        },
-        player: {
-          id: 'player-1',
-          role: 'captain',
-          token: 'fresh-token',
-          team: 'Alpha',
-        },
-      });
-      fakeSocket.emit('fragment:candidate', {
-        fragmentId: 'fragment-xss',
-        submittedText: '<img src=x onerror=alert(1)>',
-        teamId: 'Alpha',
-        agentNickname: '<svg/onload=alert(2)>',
-        correct: true,
-        timestamp: Date.now(),
-      });
-
-      assert.equal(innerHtmlWrites, 0);
-      assert.equal(fragmentList.children.length, 1);
-      assert.match(fragmentList.children[0].textContent, /<img src=x onerror=alert\(1\)>/i);
-    } finally {
-      globalThis.window = originalWindow;
-      globalThis.localStorage = originalStorage;
-      globalThis.__NUEVO_TALENTUM_PLAYER__ = originalPlayer;
-    }
-  });
-
   assert.deepEqual(nextTabState('attack', 'status'), {
     feed: false,
     attack: false,
@@ -241,6 +135,112 @@ test('nextTabState switches between captain tabs and falls back safely', () => {
     attack: false,
     status: false,
   });
+});
+
+test('captain feed rendering avoids innerHTML for candidate content', () => {
+  const originalWindow = globalThis.window;
+  const originalStorage = globalThis.localStorage;
+  const originalPlayer = globalThis.__NUEVO_TALENTUM_PLAYER__;
+  const fakeSocket = createFakeSocket();
+  let innerHtmlWrites = 0;
+
+  const fragmentList = createDomNode('div');
+  Object.defineProperty(fragmentList, 'innerHTML', {
+    get() {
+      return '';
+    },
+    set() {
+      innerHtmlWrites += 1;
+    },
+  });
+  const fragmentStatus = createDomNode('p');
+  const selectedFragment = createDomNode('p');
+  const feedPanel = createDomNode('section');
+  const attackPanel = createDomNode('section');
+  const statusPanel = createDomNode('section');
+  const panelParent = {
+    querySelector(selector) {
+      return selector === '[data-tab="attack"]' ? attackPanel : null;
+    },
+  };
+  feedPanel.parentElement = panelParent;
+  feedPanel.setQuery('[data-fragment-list]', fragmentList);
+  feedPanel.setQuery('[data-fragment-status]', fragmentStatus);
+  attackPanel.setQuery('[data-selected-fragment]', selectedFragment);
+
+  const mount = {
+    dataset: { activeTab: 'feed' },
+    querySelectorAll(selector) {
+      if (selector === '[data-tab]') {
+        return [];
+      }
+
+      if (selector === '[data-tab-panel]') {
+        return [feedPanel, attackPanel, statusPanel];
+      }
+
+      return [];
+    },
+    querySelector() {
+      return null;
+    },
+  };
+  const document = {
+    createElement(tagName) {
+      return createDomNode(tagName);
+    },
+    querySelector(selector) {
+      return selector === '[data-captain-app]' ? mount : null;
+    },
+  };
+  feedPanel.ownerDocument = document;
+
+  try {
+    globalThis.localStorage = createMemoryStorage({
+      'nuevo-talentum:socket-token': 'stored-token',
+    });
+    globalThis.window = {
+      io: () => fakeSocket,
+      location: {
+        origin: 'http://127.0.0.1:3000',
+        replace() {},
+      },
+    };
+    globalThis.__NUEVO_TALENTUM_PLAYER__ = null;
+
+    bootCaptainController(document);
+    fakeSocket.emit('game:state_sync', {
+      state: {
+        status: 'active',
+        teams: {
+          Alpha: { level: 1, brute_force_progress: 0, solves: 0 },
+          Omega: { level: 1, brute_force_progress: 0, solves: 0 },
+        },
+      },
+      player: {
+        id: 'player-1',
+        role: 'captain',
+        token: 'fresh-token',
+        team: 'Alpha',
+      },
+    });
+    fakeSocket.emit('fragment:candidate', {
+      fragmentId: 'fragment-xss',
+      submittedText: '<img src=x onerror=alert(1)>',
+      teamId: 'Alpha',
+      agentNickname: '<svg/onload=alert(2)>',
+      timestamp: Date.now(),
+    });
+
+    assert.equal(innerHtmlWrites, 0);
+    assert.equal(fragmentList.children.length, 1);
+    assert.match(fragmentList.children[0].children[0].textContent, /<img src=x onerror=alert\(1\)>/i);
+    assert.match(fragmentList.children[0].children[0].textContent, /<svg\/onload=alert\(2\)>/i);
+  } finally {
+    globalThis.window = originalWindow;
+    globalThis.localStorage = originalStorage;
+    globalThis.__NUEVO_TALENTUM_PLAYER__ = originalPlayer;
+  }
 });
 
 test('captain controller receives review candidates and emits approve/reject decisions', () => {
@@ -363,12 +363,11 @@ test('captain controller receives review candidates and emits approve/reject dec
       submittedText: 'clave',
       teamId: 'Alpha',
       agentNickname: 'Nova',
-      correct: false,
       timestamp: Date.now(),
     });
     assert.match(feedPanel.textContent, /clave/i);
     assert.match(feedPanel.textContent, /Alpha/i);
-    assert.match(feedPanel.textContent, /incorrecto/i);
+    assert.match(feedPanel.textContent, /pendiente/i);
 
     fakeSocket.emit('team:progress_update', {
       teamId: 'Alpha',
@@ -381,30 +380,32 @@ test('captain controller receives review candidates and emits approve/reject dec
     result.selectFragment('fragment-1');
     result.reviewSelectedFragment('reject');
     assert.deepEqual(fakeSocket.emitted.at(-1), {
-      event: 'captain:review_fragment',
-      payload: { fragmentId: 'fragment-1', decision: 'reject' },
+      event: 'captain:review_batch',
+      payload: { items: [{ fragmentId: 'fragment-1', decision: 'reject' }] },
     });
 
-    fakeSocket.emit('captain:review_result', {
-      accepted: true,
-      fragmentId: 'fragment-1',
-      decision: 'reject',
-      message: 'Revisión rechazada.',
+    fakeSocket.emit('captain:review_batch_result', {
+      results: [{
+        accepted: true,
+        fragmentId: 'fragment-1',
+        decision: 'reject',
+        correct: false,
+        message: 'Revisión rechazada.',
+      }],
     });
-    assert.match(mount.dataset.fragmentStatus, /rechazada|review/i);
+    assert.match(mount.dataset.fragmentStatus, /rechazada|lote|review/i);
 
     fakeSocket.emit('fragment:candidate', {
       fragmentId: 'fragment-2',
       submittedText: 'llave',
       agentNickname: 'Luna',
-      correct: true,
       timestamp: Date.now(),
     });
     result.selectFragment('fragment-2');
     result.submitSelectedFragment();
     assert.deepEqual(fakeSocket.emitted.at(-1), {
-      event: 'captain:review_fragment',
-      payload: { fragmentId: 'fragment-2', decision: 'approve' },
+      event: 'captain:review_batch',
+      payload: { items: [{ fragmentId: 'fragment-2', decision: 'approve' }] },
     });
 
     feedButton.onclick();
@@ -428,5 +429,95 @@ test('captain controller receives review candidates and emits approve/reject dec
     globalThis.window = originalWindow;
     globalThis.localStorage = originalStorage;
     globalThis.__NUEVO_TALENTUM_PLAYER__ = originalPlayer;
+  }
+});
+
+test('captain clears token and redirects 6s after game end', () => {
+  const originalWindow = globalThis.window;
+  const originalStorage = globalThis.localStorage;
+  const originalPlayer = globalThis.__NUEVO_TALENTUM_PLAYER__;
+  const originalSetTimeout = globalThis.setTimeout;
+  const originalClearTimeout = globalThis.clearTimeout;
+  const fakeSocket = createFakeSocket();
+  let redirectedTo = null;
+  let timeoutDelay = null;
+  let timeoutHandler = null;
+
+  const feedPanel = { dataset: { tab: 'feed' }, hidden: false, textContent: '', querySelector() { return null; } };
+  const attackPanel = { dataset: { tab: 'attack' }, hidden: true, textContent: '', querySelector() { return null; } };
+  const statusPanel = { dataset: { tab: 'status' }, hidden: true, textContent: '', querySelector() { return null; } };
+  const endingPanel = { hidden: true, dataset: {}, textContent: '' };
+  const mount = {
+    dataset: { activeTab: 'feed' },
+    querySelectorAll(selector) {
+      if (selector === '[data-tab]') return [];
+      if (selector === '[data-tab-panel]') return [feedPanel, attackPanel, statusPanel];
+      return [];
+    },
+    querySelector(selector) {
+      if (selector === '[data-ending-screen]') return endingPanel;
+      if (selector === '[data-send-batch]') return null;
+      return null;
+    },
+  };
+  const document = {
+    querySelector(selector) {
+      return selector === '[data-captain-app]' ? mount : null;
+    },
+  };
+
+  try {
+    globalThis.localStorage = createMemoryStorage({
+      'nuevo-talentum:socket-token': 'stored-token',
+    });
+    globalThis.setTimeout = (handler, delay) => {
+      timeoutHandler = handler;
+      timeoutDelay = delay;
+      return 1;
+    };
+    globalThis.clearTimeout = () => {};
+    globalThis.window = {
+      io: () => fakeSocket,
+      location: {
+        origin: 'http://127.0.0.1:3000',
+        replace(path) {
+          redirectedTo = path;
+        },
+      },
+    };
+    globalThis.__NUEVO_TALENTUM_PLAYER__ = null;
+
+    bootCaptainController(document);
+    fakeSocket.emit('game:state_sync', {
+      state: {
+        status: 'active',
+        teams: {
+          Alpha: { level: 1, brute_force_progress: 0, solves: 0 },
+          Omega: { level: 1, brute_force_progress: 0, solves: 0 },
+        },
+      },
+      player: {
+        id: 'player-1',
+        role: 'captain',
+        token: 'fresh-token',
+        team: 'Alpha',
+      },
+    });
+
+    fakeSocket.emit('game:ended', { winnerTeam: 'Omega' });
+    assert.equal(timeoutDelay, 6000);
+    assert.equal(typeof timeoutHandler, 'function');
+    assert.equal(endingPanel.hidden, false);
+    assert.equal(mount.dataset.endResult, 'lose');
+
+    timeoutHandler();
+    assert.equal(globalThis.localStorage.getItem('nuevo-talentum:socket-token'), null);
+    assert.equal(redirectedTo, '/');
+  } finally {
+    globalThis.window = originalWindow;
+    globalThis.localStorage = originalStorage;
+    globalThis.__NUEVO_TALENTUM_PLAYER__ = originalPlayer;
+    globalThis.setTimeout = originalSetTimeout;
+    globalThis.clearTimeout = originalClearTimeout;
   }
 });

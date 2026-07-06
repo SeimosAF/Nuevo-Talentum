@@ -59,16 +59,25 @@ export function removeActivePacket(state, packetId) {
 }
 
 export function createPacketFactory({ words = [] } = {}) {
-  const queuesByTeam = new Map();
+  const sourceWords = [...words];
+  let wordDeck = [];
   const packetCountsByTeam = new Map();
   const lastCaesarShiftByTeam = new Map();
 
-  function getQueue(team) {
-    if (!queuesByTeam.has(team)) {
-      queuesByTeam.set(team, [...words]);
+  function shuffle(list) {
+    const shuffled = [...list];
+    for (let index = shuffled.length - 1; index > 0; index -= 1) {
+      const randomIndex = Math.floor(Math.random() * (index + 1));
+      [shuffled[index], shuffled[randomIndex]] = [shuffled[randomIndex], shuffled[index]];
     }
+    return shuffled;
+  }
 
-    return queuesByTeam.get(team);
+  function resetDeck() {
+    wordDeck = shuffle(sourceWords);
+    packetCountsByTeam.clear();
+    lastCaesarShiftByTeam.clear();
+    return wordDeck.length;
   }
 
   function nextTeamPacketCount(team) {
@@ -90,25 +99,29 @@ export function createPacketFactory({ words = [] } = {}) {
     return shift;
   }
 
+  resetDeck();
+
   return {
+    resetDeck,
+    getRemainingWords() {
+      return wordDeck.length;
+    },
     nextPacket({ team, playerId, cipherType }) {
       if (!team) throw new Error('team is required');
       if (!playerId) throw new Error('playerId is required');
-
-      const queue = getQueue(team);
 
       // validate cipherType/config before consuming the queue so an invalid cipher does not drop a word
       if (!isSupportedCipherType(cipherType)) {
         throw new Error(`Unsupported cipher type: ${cipherType}`);
       }
 
-      // if the queue is empty, return null without attempting to consume
-      if (queue.length === 0) {
+      // if the global deck is empty, return null without attempting to consume
+      if (wordDeck.length === 0) {
         return null;
       }
 
       const packetCount = nextTeamPacketCount(team);
-      const plaintext = queue.shift();
+      const plaintext = wordDeck.shift();
       const { cipher_key, encrypt } = getCipherConfig(cipherType, {
         caesarShift: cipherType === 'caesar'
           ? deriveCaesarShift({ team, playerId, plaintext, packetCount })

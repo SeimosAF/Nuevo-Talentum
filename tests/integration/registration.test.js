@@ -48,9 +48,16 @@ async function connectClient(port) {
 }
 
 async function disconnectClient(socket) {
+  if (!socket?.connected) return;
   const disconnected = new Promise(resolve => socket.once('disconnect', resolve));
   socket.disconnect();
   await disconnected;
+}
+
+async function authenticateAdmin(socket, key = 'dev-admin') {
+  const authPromise = waitForEvent(socket, 'admin:authenticated');
+  socket.emit('admin:authenticate', { key });
+  await authPromise;
 }
 
 test('player register issues a server token and reconnect restores identity', async () => {
@@ -68,7 +75,7 @@ test('player register issues a server token and reconnect restores identity', as
 
     const firstSync = await firstSyncPromise;
     assert.equal(firstSync.player.nickname, 'Nova');
-    assert.equal(firstSync.player.team, 'Alpha');
+    assert.equal(firstSync.player.team, null);
     assert.notEqual(firstSync.player.token, 'token-123');
     assert.equal(firstSync.player.role, 'field_agent');
     assert.equal(firstSync.state.status, 'lobby');
@@ -84,7 +91,7 @@ test('player register issues a server token and reconnect restores identity', as
     const secondSync = await secondSyncPromise;
     assert.equal(secondSync.player.id, playerId);
     assert.equal(secondSync.player.nickname, 'Nova');
-    assert.equal(secondSync.player.team, 'Alpha');
+    assert.equal(secondSync.player.team, null);
     assert.equal(secondSync.player.role, 'field_agent');
 
     await disconnectClient(secondSocket);
@@ -121,6 +128,55 @@ test('registration while lobby does not assign a packet', async () => {
   }
 });
 
+test('registration during active game still joins pool without team assignment', async () => {
+  const { appServer, port } = await createServer({ port: 0, inMemoryDb: true });
+
+  let adminSocket;
+  let playerOne;
+  let playerTwo;
+  let latePlayer;
+  try {
+    adminSocket = await connectClient(port);
+    await authenticateAdmin(adminSocket);
+
+    playerOne = await connectClient(port);
+    playerTwo = await connectClient(port);
+
+    const firstSyncPromise = waitForEvent(playerOne, 'game:state_sync');
+    playerOne.emit('player:register', { nickname: 'Uno' });
+    await firstSyncPromise;
+
+    const secondSyncPromise = waitForEvent(playerTwo, 'game:state_sync');
+    playerTwo.emit('player:register', { nickname: 'Dos' });
+    await secondSyncPromise;
+
+    const started = waitForEvent(adminSocket, 'game:started');
+    adminSocket.emit('admin:start');
+    await started;
+
+    latePlayer = await connectClient(port);
+    let lateAssignedPacket = null;
+    latePlayer.on('packet:assigned', packet => {
+      lateAssignedPacket = packet;
+    });
+
+    const lateSyncPromise = waitForEvent(latePlayer, 'game:state_sync');
+    latePlayer.emit('player:register', { nickname: 'Late', team: 'Alpha' });
+    const lateSync = await lateSyncPromise;
+
+    assert.equal(lateSync.player.team, null);
+    assert.equal(lateSync.player.role, 'field_agent');
+    await new Promise(resolve => setTimeout(resolve, 100));
+    assert.equal(lateAssignedPacket, null);
+  } finally {
+    await disconnectClient(latePlayer);
+    await disconnectClient(playerTwo);
+    await disconnectClient(playerOne);
+    await disconnectClient(adminSocket);
+    await appServer.close();
+  }
+});
+
 test('reused registration token cannot mutate an existing player', async () => {
   const { appServer, port } = await createServer({ port: 0, inMemoryDb: true });
 
@@ -147,7 +203,7 @@ test('reused registration token cannot mutate an existing player', async () => {
     assert.notEqual(attackerSync.player.token, originalToken);
     assert.notEqual(attackerSync.player.id, firstSync.player.id);
     assert.equal(attackerSync.player.nickname, 'Viper');
-    assert.equal(attackerSync.player.team, 'Beta');
+    assert.equal(attackerSync.player.team, null);
 
     await disconnectClient(firstSocket);
 
@@ -158,7 +214,7 @@ test('reused registration token cannot mutate an existing player', async () => {
     const probeSync = await probeSyncPromise;
     assert.equal(probeSync.player.id, firstSync.player.id);
     assert.equal(probeSync.player.nickname, 'Nova');
-    assert.equal(probeSync.player.team, 'Alpha');
+    assert.equal(probeSync.player.team, null);
 
     await disconnectClient(attackerSocket);
     await disconnectClient(probeSocket);
@@ -228,7 +284,7 @@ test('register payload role escalation is ignored', async () => {
 
     const sync = await syncPromise;
     assert.equal(sync.player.nickname, 'Rogue');
-    assert.equal(sync.player.team, 'Gamma');
+    assert.equal(sync.player.team, null);
     // server must normalize/ignore attacker role
     assert.equal(sync.player.role, 'field_agent');
 
