@@ -58,6 +58,17 @@ async function disconnectClient(socket) {
   await disconnected;
 }
 
+async function assertNoEvent(socket, event, timeoutMs = 150) {
+  let seen = false;
+  const onEvent = () => {
+    seen = true;
+  };
+  socket.on(event, onEvent);
+  await new Promise(resolve => setTimeout(resolve, timeoutMs));
+  socket.off(event, onEvent);
+  assert.equal(seen, false);
+}
+
 async function createAdminHarness(adminAuthKey = 'dev-admin') {
   const app = http.createServer();
   const ioServer = new SocketIOServer(app);
@@ -140,21 +151,86 @@ test('admin:start reparte pool 50/50, autoasigna capitanes y reparte paquetes', 
   }
 });
 
-test('admin:start exige mínimo de jugadores', async () => {
+test('admin:start exige suficientes jugadores para capitanes y agentes de campo', async () => {
   const harness = await createAdminHarness();
   let adminSocket;
+  const playerSockets = [];
 
   try {
     adminSocket = await connectClient(harness.port);
     await authenticateAdmin(adminSocket);
 
+    for (const nickname of ['Uno', 'Dos', 'Tres']) {
+      const socket = await connectClient(harness.port);
+      playerSockets.push(socket);
+      await registerPlayer(socket, nickname);
+    }
+
     const missingPlayers = waitForEvent(adminSocket, 'admin:error');
     adminSocket.emit('admin:start');
     assert.deepEqual(await missingPlayers, {
       code: 'missing_players',
-      message: 'Se necesitan al menos 2 jugadores para iniciar.',
+      message: 'Se necesitan al menos 4 jugadores para iniciar.',
     });
   } finally {
+    for (const socket of playerSockets) {
+      await disconnectClient(socket);
+    }
+    await disconnectClient(adminSocket);
+    await harness.close();
+  }
+});
+
+test('player:reconnect de capitanes o jugadores sin equipo no emite deck_empty', async () => {
+  const harness = await createAdminHarness();
+  let adminSocket;
+  let captainSocket;
+  let unassignedSocket;
+
+  try {
+    harness.state.status = 'active';
+    adminSocket = await connectClient(harness.port);
+    await authenticateAdmin(adminSocket);
+
+    const adminErrors = [];
+    adminSocket.on('admin:error', error => {
+      adminErrors.push(error);
+    });
+
+    const captainToken = 'captain-token';
+    harness.playersByToken.set(captainToken, {
+      id: 'captain-id',
+      nickname: 'Cap',
+      team: 'Alpha',
+      token: captainToken,
+      role: 'captain',
+    });
+
+    const unassignedToken = 'unassigned-token';
+    harness.playersByToken.set(unassignedToken, {
+      id: 'unassigned-id',
+      nickname: 'Pool',
+      team: null,
+      token: unassignedToken,
+      role: 'field_agent',
+    });
+
+    captainSocket = await connectClient(harness.port);
+    const captainSyncPromise = waitForEvent(captainSocket, 'game:state_sync');
+    captainSocket.emit('player:reconnect', { token: captainToken });
+    await captainSyncPromise;
+    await assertNoEvent(captainSocket, 'packet:result');
+
+    unassignedSocket = await connectClient(harness.port);
+    const unassignedSyncPromise = waitForEvent(unassignedSocket, 'game:state_sync');
+    unassignedSocket.emit('player:reconnect', { token: unassignedToken });
+    await unassignedSyncPromise;
+    await assertNoEvent(unassignedSocket, 'packet:result');
+
+    assert.equal(adminErrors.some(error => error?.code === 'deck_empty'), false);
+  } finally {
+    await disconnectClient(unassignedSocket);
+    await disconnectClient(captainSocket);
     await disconnectClient(adminSocket);
     await harness.close();
   }
@@ -212,15 +288,21 @@ test('admin:reset devuelve jugadores al pool sin equipo', async () => {
   let adminSocket;
   let playerOneSocket;
   let playerTwoSocket;
+  let playerThreeSocket;
+  let playerFourSocket;
 
   try {
     adminSocket = await connectClient(harness.port);
     playerOneSocket = await connectClient(harness.port);
     playerTwoSocket = await connectClient(harness.port);
+    playerThreeSocket = await connectClient(harness.port);
+    playerFourSocket = await connectClient(harness.port);
     await authenticateAdmin(adminSocket);
 
     await registerPlayer(playerOneSocket, 'Uno');
     await registerPlayer(playerTwoSocket, 'Dos');
+    await registerPlayer(playerThreeSocket, 'Tres');
+    await registerPlayer(playerFourSocket, 'Cuatro');
 
     const started = waitForEvent(adminSocket, 'game:started');
     adminSocket.emit('admin:start');
@@ -236,6 +318,8 @@ test('admin:reset devuelve jugadores al pool sin equipo', async () => {
     assert.equal(players.every(player => player.team === null), true);
     assert.equal(players.every(player => player.role === 'field_agent'), true);
   } finally {
+    await disconnectClient(playerFourSocket);
+    await disconnectClient(playerThreeSocket);
     await disconnectClient(playerOneSocket);
     await disconnectClient(playerTwoSocket);
     await disconnectClient(adminSocket);

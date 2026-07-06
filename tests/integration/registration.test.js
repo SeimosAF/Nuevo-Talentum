@@ -134,6 +134,8 @@ test('registration during active game still joins pool without team assignment',
   let adminSocket;
   let playerOne;
   let playerTwo;
+  let playerThree;
+  let playerFour;
   let latePlayer;
   try {
     adminSocket = await connectClient(port);
@@ -141,6 +143,8 @@ test('registration during active game still joins pool without team assignment',
 
     playerOne = await connectClient(port);
     playerTwo = await connectClient(port);
+    playerThree = await connectClient(port);
+    playerFour = await connectClient(port);
 
     const firstSyncPromise = waitForEvent(playerOne, 'game:state_sync');
     playerOne.emit('player:register', { nickname: 'Uno' });
@@ -149,6 +153,14 @@ test('registration during active game still joins pool without team assignment',
     const secondSyncPromise = waitForEvent(playerTwo, 'game:state_sync');
     playerTwo.emit('player:register', { nickname: 'Dos' });
     await secondSyncPromise;
+
+    const thirdSyncPromise = waitForEvent(playerThree, 'game:state_sync');
+    playerThree.emit('player:register', { nickname: 'Tres' });
+    await thirdSyncPromise;
+
+    const fourthSyncPromise = waitForEvent(playerFour, 'game:state_sync');
+    playerFour.emit('player:register', { nickname: 'Cuatro' });
+    await fourthSyncPromise;
 
     const started = waitForEvent(adminSocket, 'game:started');
     adminSocket.emit('admin:start');
@@ -170,6 +182,8 @@ test('registration during active game still joins pool without team assignment',
     assert.equal(lateAssignedPacket, null);
   } finally {
     await disconnectClient(latePlayer);
+    await disconnectClient(playerFour);
+    await disconnectClient(playerThree);
     await disconnectClient(playerTwo);
     await disconnectClient(playerOne);
     await disconnectClient(adminSocket);

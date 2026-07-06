@@ -104,6 +104,8 @@ test('offline players do not receive active packets on admin:start', async () =>
   let adminSocket;
   let alphaOnlineSocket;
   let alphaOfflineSocket;
+  let omegaOneSocket;
+  let omegaTwoSocket;
 
   try {
     adminSocket = await connectClient(harness.port);
@@ -114,8 +116,10 @@ test('offline players do not receive active packets on admin:start', async () =>
 
     const onlinePlayer = await registerPlayer(alphaOnlineSocket, 'Alpha Online');
     const offlinePlayer = await registerPlayer(alphaOfflineSocket, 'Alpha Offline');
-    const omegaSocket = await connectClient(harness.port);
-    await registerPlayer(omegaSocket, 'Omega One');
+    omegaOneSocket = await connectClient(harness.port);
+    omegaTwoSocket = await connectClient(harness.port);
+    await registerPlayer(omegaOneSocket, 'Omega One');
+    await registerPlayer(omegaTwoSocket, 'Omega Two');
 
     await disconnectClient(alphaOfflineSocket);
 
@@ -130,8 +134,9 @@ test('offline players do not receive active packets on admin:start', async () =>
     const hasPacketForOnline = [...harness.state.activePackets.values()].some(p => p.playerId === onlinePlayer.id);
     assert.equal(hasPacketForOnline, onlinePlayerAfterStart?.role === 'field_agent');
 
-    await disconnectClient(omegaSocket);
   } finally {
+    await disconnectClient(omegaTwoSocket);
+    await disconnectClient(omegaOneSocket);
     await disconnectClient(alphaOnlineSocket);
     await disconnectClient(adminSocket);
     await harness.close();

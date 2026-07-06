@@ -312,12 +312,29 @@ function getActivePacketForPlayer(state, playerId) {
   return null;
 }
 
+function canReceivePacketAssignment(player) {
+  return Boolean(
+    player &&
+      player.role !== 'captain' &&
+      typeof player.team === 'string' &&
+      player.team.trim(),
+  );
+}
+
+function isDeckExhausted(state, packetFactory) {
+  const remaining = packetFactory.getRemainingWords?.();
+  if (typeof remaining === 'number') {
+    state.deckRemaining = remaining;
+  }
+  return Number(state.deckRemaining ?? 0) <= 0;
+}
+
 function assignPacketToPlayer(socket, state, player, packetFactory) {
   if (state.status !== 'active') {
     return null;
   }
 
-  if (!player || player.role === 'captain' || !player.team) {
+  if (!canReceivePacketAssignment(player)) {
     return null;
   }
 
@@ -466,9 +483,9 @@ export function registerGameEvents(
       claimOwnership(token, socket);
       ensurePlayerRooms(socket, player);
       syncPlayer(socket, state, player);
-      if (state.status === 'active' && player.team) {
+      if (state.status === 'active' && canReceivePacketAssignment(player)) {
         const assignedPacket = assignPacketToPlayer(socket, state, player, packetFactory);
-        if (!assignedPacket) {
+        if (!assignedPacket && isDeckExhausted(state, packetFactory)) {
           emitDeckEmptyNotice();
         }
       }
@@ -494,10 +511,11 @@ export function registerGameEvents(
       socket.data.playerId = player.id;
       claimOwnership(token, socket);
       ensurePlayerRooms(socket, player);
-      syncPlayer(socket, state, normalizePlayer(player));
-      if (state.status === 'active') {
-        const assignedPacket = assignPacketToPlayer(socket, state, normalizePlayer(player), packetFactory);
-        if (!assignedPacket) {
+      const normalizedPlayer = normalizePlayer(player);
+      syncPlayer(socket, state, normalizedPlayer);
+      if (state.status === 'active' && canReceivePacketAssignment(normalizedPlayer)) {
+        const assignedPacket = assignPacketToPlayer(socket, state, normalizedPlayer, packetFactory);
+        if (!assignedPacket && isDeckExhausted(state, packetFactory)) {
           emitDeckEmptyNotice();
           socket.emit('packet:result', {
             accepted: false,
@@ -602,7 +620,7 @@ export function registerGameEvents(
 
       if (state.status === 'active') {
         const assignedPacket = assignPacketToPlayer(socket, state, player, packetFactory);
-        if (!assignedPacket) {
+        if (!assignedPacket && isDeckExhausted(state, packetFactory)) {
           emitDeckEmptyNotice();
           socket.emit('packet:result', {
             accepted: false,
@@ -858,13 +876,16 @@ export function registerGameEvents(
       }
 
       const poolPlayers = getRegisteredPlayers(playersByToken);
-      if (poolPlayers.length < 2) {
-        emitAdminError(socket, 'missing_players', 'Se necesitan al menos 2 jugadores para iniciar.');
+      if (poolPlayers.length < 4) {
+        emitAdminError(socket, 'missing_players', 'Se necesitan al menos 4 jugadores para iniciar.');
         return;
       }
 
       const teamsFromPool = splitPlayersByTeam(poolPlayers);
-      if (!teamsFromPool.Alpha.length || !teamsFromPool.Omega.length) {
+      if (
+        teamsFromPool.Alpha.length < 2 ||
+        teamsFromPool.Omega.length < 2
+      ) {
         emitAdminError(socket, 'missing_teams', 'No se pudieron balancear equipos para iniciar.');
         return;
       }
@@ -911,12 +932,12 @@ export function registerGameEvents(
         // Do not create active packets for offline players — only assign when a socket is connected.
         if (connectedSocket && connectedSocket.connected) {
           syncConnectedPlayer(connectedSocket, state, player);
-          if (player.role === 'captain') {
+          if (!canReceivePacketAssignment(player)) {
             continue;
           }
 
           const assignedPacket = assignPacketToPlayer(connectedSocket, state, player, packetFactory);
-          if (!assignedPacket) {
+          if (!assignedPacket && isDeckExhausted(state, packetFactory)) {
             emitDeckEmptyNotice();
             connectedSocket.emit('packet:result', {
               accepted: false,
@@ -961,14 +982,14 @@ export function registerGameEvents(
       logEvent(logger, 'info', 'game.resumed', {});
 
       for (const player of playersByToken.values()) {
-        if (!player || player.role === 'captain') {
+        if (!canReceivePacketAssignment(player)) {
           continue;
         }
 
         const connectedSocket = getConnectedPlayerSocket(activeSocketsByToken, player);
         if (connectedSocket && connectedSocket.connected) {
           const assignedPacket = assignPacketToPlayer(connectedSocket, state, player, packetFactory);
-          if (!assignedPacket) {
+          if (!assignedPacket && isDeckExhausted(state, packetFactory)) {
             emitDeckEmptyNotice();
             connectedSocket.emit('packet:result', {
               accepted: false,
