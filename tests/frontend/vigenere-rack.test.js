@@ -33,6 +33,9 @@ test('period scan returns candidate lengths and choosing one sets slot mode', ()
   rack.setPacket({ id: 'p1', ciphertext: 'VTPB', cipher_key: 'SOLS' }, { revealed: true });
 
   container.trigger('[data-vigenere-scan]');
+  assert.match(container.innerHTML, /data-vigenere-length="2"/i);
+  assert.match(container.innerHTML, /data-vigenere-length="3"/i);
+  assert.match(container.innerHTML, /data-vigenere-length="4"/i);
   container.trigger('[data-vigenere-length]', { vigenereLength: '4' });
 
   assert.match(container.textContent, /Slot 1/i);
@@ -50,11 +53,16 @@ test('correct slot guess reveals multiple positions and updates answer callback'
 
   rack.setPacket({ id: 'p2', ciphertext: 'VTPB', cipher_key: 'SOLS' }, { revealed: true });
   container.trigger('[data-vigenere-scan]');
-  container.trigger('[data-vigenere-length]', { vigenereLength: '4' });
+  container.trigger('[data-vigenere-length]', { vigenereLength: '2' });
   container.trigger('[data-vigenere-slot]', { vigenereSlot: '0' });
   container.trigger('[data-vigenere-guess]', { vigenereGuess: 'S' });
 
-  assert.notEqual(answer, '');
+  assert.equal(answer.length, 4);
+  assert.match(answer, /^[A-Z.]{4}$/);
+  assert.notEqual(answer[0], '.');
+  assert.notEqual(answer[2], '.');
+  assert.equal(answer[1], '.');
+  assert.equal(answer[3], '.');
 });
 
 test('wrong slot guess does not wipe solved progress', () => {
