@@ -370,6 +370,73 @@ test('field agent hides caesar controls for atbash packets', () => {
   }
 });
 
+test('field agent syncs vigenere decoded answer into shared answer state', () => {
+  const originalWindow = globalThis.window;
+  const originalStorage = globalThis.localStorage;
+  const originalPlayer = globalThis.__NUEVO_TALENTUM_PLAYER__;
+  const fakeSocket = createFakeSocket();
+
+  const missionPanel = createPanel();
+  const packetPanel = createPanel();
+  const cipherPanel = createPanel();
+  const mount = {
+    dataset: {},
+    querySelectorAll(selector) {
+      if (selector === 'section' || selector === '.panel' || selector === '.card.panel') {
+        return [missionPanel, packetPanel, cipherPanel];
+      }
+      return [];
+    },
+    querySelector() {
+      return null;
+    },
+  };
+  const document = {
+    querySelector(selector) {
+      return selector === '[data-field-agent-app]' ? mount : null;
+    },
+  };
+
+  try {
+    globalThis.localStorage = createMemoryStorage({
+      'nuevo-talentum:socket-token': 'stored-token',
+    });
+    globalThis.window = {
+      io: () => fakeSocket,
+      location: {
+        origin: 'http://127.0.0.1:3000',
+        replace() {},
+      },
+    };
+    globalThis.__NUEVO_TALENTUM_PLAYER__ = null;
+
+    const result = bootFieldAgentController(document);
+    fakeSocket.emit('game:state_sync', {
+      state: { status: 'active' },
+      player: { id: 'agent-1', role: 'field_agent', team: 'Alpha', token: 'fresh-token' },
+    });
+    fakeSocket.emit('packet:assigned', {
+      id: 'packet-v',
+      team: 'Alpha',
+      playerId: 'agent-1',
+      cipher_type: 'vigenere',
+      cipher_key: 'SOLS',
+      ciphertext: 'VTPB',
+      plaintext: 'CASA',
+    });
+
+    result.tuneSpectrum(result.components.spectrum.getState().target);
+    result.components.vigenere.setAnswer('CASA');
+
+    assert.equal(result.state.answer, 'CASA');
+    assert.equal(result.mount.dataset.currentCipher, 'vigenere');
+  } finally {
+    globalThis.window = originalWindow;
+    globalThis.localStorage = originalStorage;
+    globalThis.__NUEVO_TALENTUM_PLAYER__ = originalPlayer;
+  }
+});
+
 test('field agent clears token and redirects 6s after game end', () => {
   const originalWindow = globalThis.window;
   const originalStorage = globalThis.localStorage;
