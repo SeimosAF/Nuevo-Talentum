@@ -33,9 +33,10 @@ test('period scan returns candidate lengths and choosing one sets slot mode', ()
   rack.setPacket({ id: 'p1', ciphertext: 'VTPB', cipher_key: 'SOLS' }, { revealed: true });
 
   container.trigger('[data-vigenere-scan]');
-  assert.match(container.innerHTML, /data-vigenere-length="2"/i);
-  assert.match(container.innerHTML, /data-vigenere-length="3"/i);
-  assert.match(container.innerHTML, /data-vigenere-length="4"/i);
+  const candidateLengths = [...container.innerHTML.matchAll(/data-vigenere-length="(\d+)"/gi)]
+    .map(([, value]) => Number(value))
+    .sort((a, b) => a - b);
+  assert.deepEqual(candidateLengths, [2, 3, 4]);
   container.trigger('[data-vigenere-length]', { vigenereLength: '4' });
 
   assert.match(container.textContent, /Slot 1/i);
@@ -57,12 +58,16 @@ test('correct slot guess reveals multiple positions and updates answer callback'
   container.trigger('[data-vigenere-slot]', { vigenereSlot: '0' });
   container.trigger('[data-vigenere-guess]', { vigenereGuess: 'S' });
 
-  assert.equal(answer.length, 4);
-  assert.match(answer, /^[A-Z.]{4}$/);
-  assert.notEqual(answer[0], '.');
-  assert.notEqual(answer[2], '.');
-  assert.equal(answer[1], '.');
-  assert.equal(answer[3], '.');
+  assert.equal(answer, 'D.X.');
+  assert.deepEqual(
+    [...answer].map((letter, index) => ({ index, letter })),
+    [
+      { index: 0, letter: 'D' },
+      { index: 1, letter: '.' },
+      { index: 2, letter: 'X' },
+      { index: 3, letter: '.' },
+    ],
+  );
 });
 
 test('wrong slot guess does not wipe solved progress', () => {
@@ -72,12 +77,16 @@ test('wrong slot guess does not wipe solved progress', () => {
 
   container.trigger('[data-vigenere-scan]');
   container.trigger('[data-vigenere-length]', { vigenereLength: '4' });
+  const beforeCorrect = rack.getAnswer();
+  const beforeRevealed = [...beforeCorrect].filter(char => char !== '.').length;
   container.trigger('[data-vigenere-slot]', { vigenereSlot: '0' });
   container.trigger('[data-vigenere-guess]', { vigenereGuess: 'S' });
   const afterCorrect = rack.getAnswer();
-  assert.notEqual(afterCorrect, '');
+  const revealedAfterCorrect = [...afterCorrect].filter(char => char !== '.').length;
+  assert.ok(revealedAfterCorrect > beforeRevealed);
 
   container.trigger('[data-vigenere-slot]', { vigenereSlot: '1' });
   container.trigger('[data-vigenere-guess]', { vigenereGuess: 'X' });
   assert.equal(rack.getAnswer(), afterCorrect);
+  assert.equal([...rack.getAnswer()].filter(char => char !== '.').length, revealedAfterCorrect);
 });
