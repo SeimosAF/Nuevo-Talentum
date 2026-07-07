@@ -91,7 +91,14 @@ export function bootFieldAgentController(root = globalThis.document) {
         }
       },
     }),
-    vigenere: createVigenereRack(cipherContainer),
+    vigenere: createVigenereRack(cipherContainer, {
+      onAnswerChange(nextAnswer) {
+        state.answer = nextAnswer;
+        if (answerInputRef) {
+          answerInputRef.value = nextAnswer;
+        }
+      },
+    }),
   };
 
   const state = {
