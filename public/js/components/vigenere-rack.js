@@ -3,6 +3,7 @@ function normalizeAnswer(answer) {
 }
 
 const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+const MAX_LIKELY_KEY_LENGTH = 6;
 
 function buildVigenereTable() {
   return [...ALPHABET].map((rowLetter, rowIndex) => (
@@ -29,6 +30,19 @@ function normalizeGuess(guess) {
   return ALPHABET.includes(letter) ? letter : '';
 }
 
+function isAlphabeticChar(value) {
+  return ALPHABET.includes(String(value ?? '').toUpperCase());
+}
+
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+}
+
 function decryptChar(cipherChar, keyChar) {
   const cipherIndex = ALPHABET.indexOf(String(cipherChar ?? '').toUpperCase());
   const keyIndex = ALPHABET.indexOf(String(keyChar ?? '').toUpperCase());
@@ -40,20 +54,20 @@ function decryptChar(cipherChar, keyChar) {
 }
 
 function buildDecodedMask(ciphertext) {
-  return [...String(ciphertext ?? '')].map(char => ALPHABET.includes(String(char).toUpperCase()) ? false : true);
+  return [...String(ciphertext ?? '')].map(char => (isAlphabeticChar(char) ? false : true));
 }
 
 function buildDecodedAnswer(ciphertext) {
-  return [...String(ciphertext ?? '')].map(char => (ALPHABET.includes(String(char).toUpperCase()) ? '.' : char)).join('');
+  return [...String(ciphertext ?? '')].map(char => (isAlphabeticChar(char) ? '.' : char)).join('');
 }
 
 function candidateLengthsFor(ciphertext) {
-  const length = [...String(ciphertext ?? '')].length;
+  const length = [...String(ciphertext ?? '')].filter(char => isAlphabeticChar(char)).length;
   if (length < 2) {
     return [];
   }
 
-  const max = Math.min(length, 12);
+  const max = Math.min(length, MAX_LIKELY_KEY_LENGTH);
   const candidates = [];
   for (let size = 2; size <= max; size += 1) {
     candidates.push(size);
@@ -153,17 +167,25 @@ export function createVigenereRack(container, { onAnswerChange } = {}) {
   function revealSlot(slotIndex, keyLetter) {
     const ciphertext = [...ciphertextText()];
     const decoded = [...state.decodedAnswer];
+    let alphabeticOffset = 0;
     for (let index = 0; index < ciphertext.length; index += 1) {
-      if ((index % state.chosenLength) !== slotIndex) {
+      if (!isAlphabeticChar(ciphertext[index])) {
+        continue;
+      }
+
+      if ((alphabeticOffset % state.chosenLength) !== slotIndex) {
+        alphabeticOffset += 1;
         continue;
       }
 
       if (state.decodedMask[index]) {
+        alphabeticOffset += 1;
         continue;
       }
 
       decoded[index] = decryptChar(ciphertext[index], keyLetter);
       state.decodedMask[index] = true;
+      alphabeticOffset += 1;
     }
 
     state.decodedAnswer = decoded.join('');
@@ -240,6 +262,13 @@ export function createVigenereRack(container, { onAnswerChange } = {}) {
     container.dataset.component = 'vigenere-rack';
     const selectedLength = state.chosenLength ?? '-';
     const activeSlotLabel = state.chosenLength ? `Slot ${state.activeSlot + 1}` : 'Slot -';
+    const feedbackLine = state.feedback ? `Estado: ${state.feedback}` : 'Estado: esperando envío';
+    const escapedCiphertext = escapeHtml(ciphertext || 'esperando paquete');
+    const escapedKeywordRack = escapeHtml(repeatKeyword(keyword, Math.max((state.packet?.ciphertext ?? '').length, 1)));
+    const escapedSelectedLength = escapeHtml(selectedLength);
+    const escapedActiveSlotLabel = escapeHtml(activeSlotLabel);
+    const escapedAnswer = escapeHtml(state.answer || '...');
+    const escapedFeedbackLine = escapeHtml(feedbackLine);
     const summary = [
       'Soporte Vigenère',
       `Texto cifrado: ${ciphertext || 'esperando paquete'}`,
@@ -269,16 +298,16 @@ export function createVigenereRack(container, { onAnswerChange } = {}) {
 
       container.innerHTML = `
         <p><strong>Soporte Vigenère</strong></p>
-        <p>Texto cifrado: ${ciphertext || 'esperando paquete'}</p>
-        <p>Regleta de clave: ${repeatKeyword(keyword, Math.max((state.packet?.ciphertext ?? '').length, 1))}</p>
+        <p>Texto cifrado: ${escapedCiphertext}</p>
+        <p>Regleta de clave: ${escapedKeywordRack}</p>
         <button type="button" data-vigenere-scan ${!canInteract() ? 'disabled' : ''}>Escanear periodos</button>
         <div data-vigenere-candidates>${lengthControls || '<span>Sin candidatos todavía</span>'}</div>
-        <p>Longitud activa: ${selectedLength}</p>
-        <p>${activeSlotLabel}</p>
+        <p>Longitud activa: ${escapedSelectedLength}</p>
+        <p>${escapedActiveSlotLabel}</p>
         <div data-vigenere-slots>${slotControls || '<span>Selecciona una longitud.</span>'}</div>
         <div data-vigenere-guesses>${guessControls}</div>
-        <p>Respuesta: ${state.answer || '...'}</p>
-        <p>${state.feedback ? `Estado: ${state.feedback}` : 'Estado: esperando envío'}</p>
+        <p>Respuesta: ${escapedAnswer}</p>
+        <p>${escapedFeedbackLine}</p>
       `;
     }
   }

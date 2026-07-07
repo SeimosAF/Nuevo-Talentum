@@ -43,6 +43,18 @@ test('period scan returns candidate lengths and choosing one sets slot mode', ()
   assert.match(container.textContent, /Longitud activa: 4/i);
 });
 
+test('period scan keeps likely range between 2 and 6', () => {
+  const container = createInteractiveContainer();
+  const rack = createVigenereRack(container);
+  rack.setPacket({ id: 'p-cap', ciphertext: 'ABCDEFGHIJKL', cipher_key: 'SOLS' }, { revealed: true });
+
+  container.trigger('[data-vigenere-scan]');
+  const candidateLengths = [...container.innerHTML.matchAll(/data-vigenere-length="(\d+)"/gi)]
+    .map(([, value]) => Number(value))
+    .sort((a, b) => a - b);
+  assert.deepEqual(candidateLengths, [2, 3, 4, 5, 6]);
+});
+
 test('correct slot guess reveals multiple positions and updates answer callback', () => {
   const container = createInteractiveContainer();
   let answer = '';
@@ -68,6 +80,34 @@ test('correct slot guess reveals multiple positions and updates answer callback'
       { index: 3, letter: '.' },
     ],
   );
+});
+
+test('slot mapping counts only alphabetic ciphertext chars', () => {
+  const container = createInteractiveContainer();
+  const rack = createVigenereRack(container);
+  rack.setPacket({ id: 'p-alpha-only', ciphertext: 'VT-PB', cipher_key: 'SOLS' }, { revealed: true });
+
+  container.trigger('[data-vigenere-scan]');
+  container.trigger('[data-vigenere-length]', { vigenereLength: '2' });
+  container.trigger('[data-vigenere-slot]', { vigenereSlot: '0' });
+  container.trigger('[data-vigenere-guess]', { vigenereGuess: 'S' });
+
+  assert.equal(rack.getAnswer(), 'D.-X.');
+});
+
+test('render escapes dynamic packet and feedback text in innerHTML', () => {
+  const container = createInteractiveContainer();
+  const rack = createVigenereRack(container);
+  rack.setPacket(
+    { id: 'p-xss', ciphertext: '<img src=x onerror=alert(1)>', cipher_key: 'AB' },
+    { revealed: true },
+  );
+  rack.setFeedback('<script>alert("x")</script>');
+
+  assert.ok(container.innerHTML.includes('&lt;img src=x onerror=alert(1)&gt;'));
+  assert.ok(container.innerHTML.includes('&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;'));
+  assert.ok(!container.innerHTML.includes('<img src=x onerror=alert(1)>'));
+  assert.ok(!container.innerHTML.includes('<script>alert("x")</script>'));
 });
 
 test('wrong slot guess does not wipe solved progress', () => {
