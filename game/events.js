@@ -876,16 +876,13 @@ export function registerGameEvents(
       }
 
       const poolPlayers = getRegisteredPlayers(playersByToken);
-      if (poolPlayers.length < 4) {
-        emitAdminError(socket, 'missing_players', 'Se necesitan al menos 4 jugadores para iniciar.');
+      if (poolPlayers.length < 2) {
+        emitAdminError(socket, 'missing_players', 'Se necesitan al menos 2 jugadores para iniciar.');
         return;
       }
 
       const teamsFromPool = splitPlayersByTeam(poolPlayers);
-      if (
-        teamsFromPool.Alpha.length < 2 ||
-        teamsFromPool.Omega.length < 2
-      ) {
+      if (!teamsFromPool.Alpha.length || !teamsFromPool.Omega.length) {
         emitAdminError(socket, 'missing_teams', 'No se pudieron balancear equipos para iniciar.');
         return;
       }

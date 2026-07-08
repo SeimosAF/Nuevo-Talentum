@@ -151,7 +151,7 @@ test('admin:start reparte pool 50/50, autoasigna capitanes y reparte paquetes', 
   }
 });
 
-test('admin:start exige suficientes jugadores para capitanes y agentes de campo', async () => {
+test('admin:start exige al menos 2 jugadores para iniciar', async () => {
   const harness = await createAdminHarness();
   let adminSocket;
   const playerSockets = [];
@@ -160,17 +160,15 @@ test('admin:start exige suficientes jugadores para capitanes y agentes de campo'
     adminSocket = await connectClient(harness.port);
     await authenticateAdmin(adminSocket);
 
-    for (const nickname of ['Uno', 'Dos', 'Tres']) {
-      const socket = await connectClient(harness.port);
-      playerSockets.push(socket);
-      await registerPlayer(socket, nickname);
-    }
+    const socket = await connectClient(harness.port);
+    playerSockets.push(socket);
+    await registerPlayer(socket, 'Uno');
 
     const missingPlayers = waitForEvent(adminSocket, 'admin:error');
     adminSocket.emit('admin:start');
     assert.deepEqual(await missingPlayers, {
       code: 'missing_players',
-      message: 'Se necesitan al menos 4 jugadores para iniciar.',
+      message: 'Se necesitan al menos 2 jugadores para iniciar.',
     });
   } finally {
     for (const socket of playerSockets) {
