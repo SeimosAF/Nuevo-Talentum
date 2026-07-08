@@ -12,14 +12,38 @@ function createInteractiveContainer() {
     addEventListener(event, handler) {
       listeners.set(event, handler);
     },
-    triggerClick(index) {
+    triggerAlpha(letter) {
       const click = listeners.get('click');
       if (!click) return;
       click({
         target: {
           closest(selector) {
-            if (selector !== '[data-atbash-char-index]') return null;
-            return { dataset: { atbashCharIndex: String(index) } };
+            if (selector !== '[data-atbash-alpha]') return null;
+            return { dataset: { atbashAlpha: String(letter) } };
+          },
+        },
+      });
+    },
+    triggerFlip() {
+      const click = listeners.get('click');
+      if (!click) return;
+      click({
+        target: {
+          closest(selector) {
+            if (selector === '[data-atbash-flip]') return { dataset: { atbashFlip: '1' } };
+            return null;
+          },
+        },
+      });
+    },
+    triggerClear() {
+      const click = listeners.get('click');
+      if (!click) return;
+      click({
+        target: {
+          closest(selector) {
+            if (selector === '[data-atbash-clear]') return { dataset: { atbashClear: '1' } };
+            return null;
           },
         },
       });
@@ -27,7 +51,7 @@ function createInteractiveContainer() {
   };
 }
 
-test('atbash grid click auto-writes mapped letters', () => {
+test('atbash grid accepts any order selection and flips to decoded plaintext', () => {
   const container = createInteractiveContainer();
   const updates = [];
   const grid = createAtbashGrid(container, {
@@ -38,13 +62,55 @@ test('atbash grid click auto-writes mapped letters', () => {
 
   grid.setPacket({
     id: 'packet-1',
+    ciphertext: 'GIVM',
+  }, { revealed: true });
+
+  container.triggerAlpha('V');
+  container.triggerAlpha('G');
+  container.triggerAlpha('I');
+  container.triggerAlpha('M');
+  container.triggerFlip();
+
+  assert.equal(grid.getAnswer(), 'TREN');
+  assert.equal(updates.at(-1), 'TREN');
+});
+
+test('atbash grid ignores wrong letters and only flips when target is complete', () => {
+  const container = createInteractiveContainer();
+  const grid = createAtbashGrid(container);
+
+  grid.setPacket({
+    id: 'packet-2',
     ciphertext: 'AB',
   }, { revealed: true });
 
-  container.triggerClick(0);
-  assert.equal(grid.getAnswer(), 'Z');
+  container.triggerAlpha('Q'); // wrong, ignored
+  container.triggerFlip();
+  assert.equal(grid.getAnswer(), '');
 
-  container.triggerClick(1);
+  container.triggerAlpha('A');
+  container.triggerFlip();
+  assert.equal(grid.getAnswer(), '');
+
+  container.triggerAlpha('B');
+  container.triggerFlip();
   assert.equal(grid.getAnswer(), 'ZY');
-  assert.equal(updates.at(-1), 'ZY');
+});
+
+test('atbash grid clear resets current decoded answer', () => {
+  const container = createInteractiveContainer();
+  const grid = createAtbashGrid(container);
+
+  grid.setPacket({
+    id: 'packet-3',
+    ciphertext: 'AB',
+  }, { revealed: true });
+
+  container.triggerAlpha('A');
+  container.triggerAlpha('B');
+  container.triggerFlip();
+  assert.equal(grid.getAnswer(), 'ZY');
+
+  container.triggerClear();
+  assert.equal(grid.getAnswer(), '');
 });
