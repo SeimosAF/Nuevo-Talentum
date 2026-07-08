@@ -35,7 +35,7 @@ curl http://localhost:3000/health
    ```bash
    npm test
    ```
-   - All 59 tests pass. Run this before deploying to verify integrity.
+   - All 82 tests pass. Run this before deploying to verify integrity.
 
 4. **Access the game:**
    - **Admin:** Open `/admin` on the host machine to control game flow
@@ -404,9 +404,138 @@ For workshops with 15+ players:
 
 - **Teams:** Alpha and Omega (equal size)
 - **Roles:** Field Agent (solves) or Captain (manages submissions)
-- **Win Condition:** First team to accumulate required brute-force progress wins
+- **Win Condition:** First team to defeat all 3 servers wins
 - **Session:** Automatic reconnection via LocalStorage token
 - **Admin:** Full control over game lifecycle, player management, and recovery
+
+---
+
+## How to Play
+
+### Objective
+
+Two teams — **Alpha** and **Omega** — race to defeat 3 progressively harder servers. Each server is protected by a cipher. Field agents decode encrypted words and submit the answers; their captain routes the submissions. The first team to crack enough words on a server breaks through and advances to the next, harder cipher. First to clear all three wins.
+
+---
+
+### Roles
+
+#### Field Agent
+- Receives one encrypted word packet at a time
+- Decodes it using the cipher puzzle UI on their phone
+- Types the decoded word and taps **Submit** to send it to their captain
+- Once a packet is resolved (accepted or wrong), the next one arrives automatically
+
+#### Captain
+- Receives the field agents' decoded submissions in a queue
+- Reviews each one and taps **Accept** or **Reject**
+- Accepted answers count as brute-force progress against the current server
+- The captain does not receive their own packets — their job is to manage the team's queue
+
+---
+
+### Pre-Game Setup
+
+1. **Host** starts the server (`npm start`) on a machine connected to the LAN
+2. **Admin** opens `/admin` on the host machine
+3. **Players** scan the QR code from the admin LOG tab or visit the displayed join URL on their phones
+4. Each player enters their **name**, chooses their **role** (Field Agent / Captain), and picks their **team** (Alpha / Omega)
+5. Admin optionally uses the PLAYERS tab to assign or randomize captains
+6. Admin clicks **Start Game** from the GAME tab — all field agents immediately receive their first packet
+
+---
+
+### Game Flow
+
+```
+Admin starts game
+       │
+       ▼
+Field agents receive encrypted packet
+       │
+       ▼
+Field agent decodes the word using the cipher UI
+       │
+       ▼
+Field agent submits decoded answer → Captain's queue
+       │
+       ▼
+Captain accepts or rejects
+       │
+    ┌──┴──────────────────────────┐
+  Accept                       Reject
+    │                              │
+    ▼                              ▼
+Brute-force bar fills        Field agent is notified;
+                             packet discarded, next assigned
+    │
+    ▼
+Threshold reached → Server defeated → Level up
+    │
+    ▼
+New cipher unlocked (harder)
+    │
+    ▼
+First team to defeat all 3 servers → WINS
+```
+
+---
+
+### The Three Ciphers
+
+#### Level 1 — Caesar Cipher
+Each letter is shifted forward by a fixed number of positions in the alphabet (e.g., A→D, B→E with shift 3). The shift is different for each packet.
+
+**How to decode:**
+- A rotary dial appears on screen showing the shifted alphabet
+- Rotate the dial until the letters line up so the ciphertext maps back to real words
+- The decoded word fills in automatically as you turn the dial
+- Submit when the word looks correct
+
+#### Level 2 — Atbash Cipher
+The alphabet is mirrored: A↔Z, B↔Y, C↔X, and so on. Every letter maps to its opposite.
+
+**How to decode:**
+- A full A–Z alphabet grid appears on screen
+- Tap each letter that appears in the encrypted word (in order)
+- Wrong letters are silently ignored — only valid letters for the current position are accepted
+- Once all letters of the encrypted word are selected, the **Voltear alfabeto** (Flip Alphabet) button activates
+- Tap it to mirror the selection and reveal the decoded word
+- Submit the result
+
+#### Level 3 — Vigenère Cipher
+A repeating keyword shifts each letter by a different amount depending on its position. Much harder than Caesar because the shift changes with every letter.
+
+**How to decode:**
+1. Tap **Escanear periodo** (Scan Period) — the game analyzes the ciphertext and shows candidate key lengths (2–6)
+2. Pick the key length that seems most likely (look for repeating patterns)
+3. Slot buttons appear — one per key position (e.g., 4 slots for a 4-letter key)
+4. Select a slot; an A–Z alphabet grid appears
+5. Guess the key letter for that slot — if correct, all ciphertext positions encrypted by that key letter are instantly revealed (chunk reveal)
+6. Wrong guesses show feedback but do not reset your progress
+7. Work slot by slot until the full word is decoded
+8. Submit the decoded word
+
+---
+
+### Scoring and Level Progression
+
+| Level | Cipher    | Solves required to advance |
+|-------|-----------|----------------------------|
+| 1     | Caesar    | 15                         |
+| 2     | Atbash    | 20                         |
+| 3     | Vigenère  | 25                         |
+
+The brute-force progress bar on the captain's screen shows how close the team is to defeating the current server. When the bar fills, the team levels up and the cipher changes for all field agents immediately.
+
+---
+
+### Tips
+
+- **Field agents:** Don't guess randomly on Vigenère — use the period scan and chunk reveal system to narrow down the key logically
+- **Captains:** Reject quickly if you see gibberish; field agents get the next packet faster
+- **Admins:** If a captain disconnects mid-game, use the PLAYERS tab to promote another field agent to captain immediately
+- **Speed matters:** Both teams work in parallel — every correct solve counts
 
 ---
 
