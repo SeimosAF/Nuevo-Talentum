@@ -5,6 +5,7 @@ import { createAtbashGrid } from '../../public/js/components/atbash-grid.js';
 
 function createInteractiveContainer() {
   const listeners = new Map();
+
   return {
     dataset: {},
     innerHTML: '',
@@ -12,26 +13,14 @@ function createInteractiveContainer() {
     addEventListener(event, handler) {
       listeners.set(event, handler);
     },
-    triggerAlpha(letter) {
+    triggerTop(letter) {
       const click = listeners.get('click');
       if (!click) return;
       click({
         target: {
           closest(selector) {
-            if (selector !== '[data-atbash-alpha]') return null;
-            return { dataset: { atbashAlpha: String(letter) } };
-          },
-        },
-      });
-    },
-    triggerFlip() {
-      const click = listeners.get('click');
-      if (!click) return;
-      click({
-        target: {
-          closest(selector) {
-            if (selector === '[data-atbash-flip]') return { dataset: { atbashFlip: '1' } };
-            return null;
+            if (selector !== '[data-atbash-top]') return null;
+            return { dataset: { atbashTop: String(letter) } };
           },
         },
       });
@@ -51,7 +40,14 @@ function createInteractiveContainer() {
   };
 }
 
-test('atbash grid accepts any order selection and flips to decoded plaintext', () => {
+function createTextOnlyContainer() {
+  return {
+    dataset: {},
+    textContent: '',
+  };
+}
+
+test('atbash grid appends mirrored letters from top-row presses and updates the shared answer', () => {
   const container = createInteractiveContainer();
   const updates = [];
   const grid = createAtbashGrid(container, {
@@ -60,57 +56,57 @@ test('atbash grid accepts any order selection and flips to decoded plaintext', (
     },
   });
 
-  grid.setPacket({
-    id: 'packet-1',
-    ciphertext: 'GIVM',
-  }, { revealed: true });
+  grid.setPacket({ id: 'packet-1', ciphertext: 'ABCD' }, { revealed: true });
 
-  container.triggerAlpha('V');
-  container.triggerAlpha('G');
-  container.triggerAlpha('I');
-  container.triggerAlpha('M');
-  container.triggerFlip();
+  container.triggerTop('A');
+  container.triggerTop('B');
 
-  assert.equal(grid.getAnswer(), 'TREN');
-  assert.equal(updates.at(-1), 'TREN');
+  assert.equal(grid.getAnswer(), 'ZY');
+  assert.deepEqual(updates.slice(-2), ['Z', 'ZY']);
+  assert.match(container.innerHTML, /data-atbash-bottom="Z"[^>]*data-active="false"/i);
+  assert.match(container.innerHTML, /data-atbash-bottom="Y"[^>]*data-active="true"/i);
 });
 
-test('atbash grid ignores wrong letters and only flips when target is complete', () => {
+test('atbash grid disables presses once the ciphertext alphabetic length is complete', () => {
   const container = createInteractiveContainer();
   const grid = createAtbashGrid(container);
 
-  grid.setPacket({
-    id: 'packet-2',
-    ciphertext: 'AB',
-  }, { revealed: true });
+  grid.setPacket({ id: 'packet-2', ciphertext: 'WJXY' }, { revealed: true });
 
-  container.triggerAlpha('Q'); // wrong, ignored
-  container.triggerFlip();
-  assert.equal(grid.getAnswer(), '');
+  container.triggerTop('A');
+  container.triggerTop('B');
+  container.triggerTop('C');
+  container.triggerTop('D');
+  container.triggerTop('E');
 
-  container.triggerAlpha('A');
-  container.triggerFlip();
-  assert.equal(grid.getAnswer(), '');
-
-  container.triggerAlpha('B');
-  container.triggerFlip();
-  assert.equal(grid.getAnswer(), 'ZY');
+  assert.equal(grid.getAnswer(), 'ZYXW');
+  assert.match(container.innerHTML, /data-atbash-top="E"[^>]*disabled/i);
 });
 
-test('atbash grid clear resets current decoded answer', () => {
+test('atbash grid clear resets the answer, highlight state, and pressability', () => {
   const container = createInteractiveContainer();
   const grid = createAtbashGrid(container);
 
-  grid.setPacket({
-    id: 'packet-3',
-    ciphertext: 'AB',
-  }, { revealed: true });
+  grid.setPacket({ id: 'packet-3', ciphertext: 'ABCD' }, { revealed: true });
 
-  container.triggerAlpha('A');
-  container.triggerAlpha('B');
-  container.triggerFlip();
-  assert.equal(grid.getAnswer(), 'ZY');
-
+  container.triggerTop('A');
   container.triggerClear();
+
   assert.equal(grid.getAnswer(), '');
+  assert.match(container.innerHTML, /data-atbash-bottom="Z"[^>]*data-active="false"/i);
+
+  container.triggerTop('A');
+  assert.equal(grid.getAnswer(), 'Z');
+});
+
+test('atbash grid keeps a text-only fallback render path', () => {
+  const container = createTextOnlyContainer();
+  const grid = createAtbashGrid(container);
+
+  grid.setPacket({ id: 'packet-4', ciphertext: 'AB' }, { revealed: true });
+  grid.setAnswer('ZY');
+
+  assert.equal(grid.getAnswer(), 'ZY');
+  assert.match(container.textContent, /Atbash/i);
+  assert.match(container.textContent, /Respuesta:\s+ZY/i);
 });

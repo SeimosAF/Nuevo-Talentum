@@ -5,38 +5,26 @@ function normalizeAnswer(answer) {
   return typeof answer === 'string' ? answer.trim() : '';
 }
 
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+}
+
+function isAlphabeticChar(value) {
+  return TOP_ROW.includes(String(value ?? '').toUpperCase());
+}
+
+function countAlphabeticChars(value) {
+  return [...String(value ?? '')].reduce((count, char) => count + (isAlphabeticChar(char) ? 1 : 0), 0);
+}
+
 function mirrorLetter(letter) {
   const index = TOP_ROW.indexOf(String(letter ?? '').toUpperCase());
   return index === -1 ? null : BOTTOM_ROW[index];
-}
-
-function buildSelectionMask(ciphertext) {
-  return [...String(ciphertext ?? '')].map(() => false);
-}
-
-function selectionProgress(mask) {
-  return mask.reduce((sum, selected) => (selected ? sum + 1 : sum), 0);
-}
-
-function decodeFromCiphertext(ciphertext) {
-  return [...String(ciphertext ?? '')].map((ch) => mirrorLetter(ch) ?? ch).join('');
-}
-
-function encryptedSelectionFromMask(ciphertext, mask) {
-  const chars = [...String(ciphertext ?? '')];
-  return chars.map((char, index) => (mask[index] ? char : '_')).join('');
-}
-
-function remainingCountByLetter(ciphertext, mask) {
-  const remaining = new Map();
-  const chars = [...String(ciphertext ?? '')];
-  chars.forEach((char, index) => {
-    if (!mask[index]) {
-      const key = String(char).toUpperCase();
-      remaining.set(key, (remaining.get(key) ?? 0) + 1);
-    }
-  });
-  return remaining;
 }
 
 export function createAtbashGrid(container, { onAnswerChange } = {}) {
@@ -45,7 +33,7 @@ export function createAtbashGrid(container, { onAnswerChange } = {}) {
     answer: '',
     feedback: '',
     revealed: false,
-    selectionMask: [],
+    lastPressed: null,
   };
   let interactionBound = false;
 
@@ -60,56 +48,44 @@ export function createAtbashGrid(container, { onAnswerChange } = {}) {
   }
 
   function targetLength() {
-    return ciphertextText().length;
+    return countAlphabeticChars(ciphertextText());
   }
 
-  function selectedCount() {
-    return selectionProgress(state.selectionMask);
+  function answerLength() {
+    return countAlphabeticChars(state.answer);
   }
 
   function canInteract() {
     return Boolean(state.packet) && state.revealed;
   }
 
-  function canFlip() {
-    return canInteract() && targetLength() > 0 && selectedCount() === targetLength();
+  function isComplete() {
+    return targetLength() > 0 && answerLength() >= targetLength();
   }
 
-  function clearSelection() {
-    state.selectionMask = buildSelectionMask(ciphertextText());
+  function clearAnswer() {
     state.answer = '';
+    state.lastPressed = null;
     notifyAnswerChange();
   }
 
-  function markLetterSelection(letter) {
-    if (!canInteract()) {
+  function pressTopLetter(letter) {
+    if (!canInteract() || isComplete()) {
       return false;
     }
 
-    const normalized = String(letter ?? '').toUpperCase();
-    if (!TOP_ROW.includes(normalized)) {
+    const mirrored = mirrorLetter(letter);
+    if (!mirrored) {
       return false;
     }
 
-    const ciphertext = [...ciphertextText()];
-    for (let index = 0; index < ciphertext.length; index++) {
-      if (!state.selectionMask[index] && String(ciphertext[index]).toUpperCase() === normalized) {
-        state.selectionMask[index] = true;
-        return true;
-      }
-    }
-
-    // Wrong letter for remaining target chars -> ignore without resetting.
-    return false;
-  }
-
-  function flipToDecode() {
-    if (!canFlip()) {
-      return false;
-    }
-
-    state.answer = decodeFromCiphertext(ciphertextText());
+    state.answer = `${state.answer}${mirrored}`;
+    state.lastPressed = {
+      top: String(letter).toUpperCase(),
+      bottom: mirrored,
+    };
     notifyAnswerChange();
+    render();
     return true;
   }
 
@@ -119,26 +95,64 @@ export function createAtbashGrid(container, { onAnswerChange } = {}) {
     }
 
     container.addEventListener('click', (event) => {
-      const alphaButton = event.target.closest('[data-atbash-alpha]');
-      if (alphaButton) {
-        markLetterSelection(alphaButton.dataset.atbashAlpha);
-        render();
+      const topButton = event.target.closest('[data-atbash-top]');
+      if (topButton) {
+        pressTopLetter(topButton.dataset.atbashTop);
         return;
       }
 
       if (event.target.closest('[data-atbash-clear]')) {
-        clearSelection();
-        render();
-        return;
-      }
-
-      if (event.target.closest('[data-atbash-flip]')) {
-        flipToDecode();
-        render();
+        if (state.packet) {
+          clearAnswer();
+          render();
+        }
       }
     });
 
     interactionBound = true;
+  }
+
+  function rowClass(position) {
+    return `atbash-row atbash-row--${position}`;
+  }
+
+  function renderInteractive() {
+    const revealed = state.revealed ? 'true' : 'false';
+    const canPress = canInteract() && !isComplete();
+    const escapedCiphertext = escapeHtml(ciphertextText() || 'esperando paquete');
+    const escapedAnswer = escapeHtml(state.answer || '...');
+    const escapedFeedback = escapeHtml(state.feedback || 'Estado: esperando envío');
+    const topRow = [...TOP_ROW].map(letter => (
+      `<button type="button" class="atbash-key atbash-key--top" data-atbash-top="${letter}" ${!canPress ? 'disabled' : ''} aria-pressed="${state.lastPressed?.top === letter ? 'true' : 'false'}">${letter}</button>`
+    )).join('');
+    const bottomRow = [...BOTTOM_ROW].map(letter => (
+      `<span class="atbash-key atbash-key--bottom" data-atbash-bottom="${letter}" data-active="${state.lastPressed?.bottom === letter ? 'true' : 'false'}">${letter}</span>`
+    )).join('');
+
+    container.innerHTML = `
+      <p><strong>Atbash por inversión</strong></p>
+      <p>Pulsa la fila superior; la fila inferior se ilumina con el reflejo.</p>
+      <p>Objetivo cifrado: ${escapedCiphertext}</p>
+      <div class="atbash-alphabet ${rowClass('top')}" data-atbash-row="top" data-revealed="${revealed}">${topRow}</div>
+      <div class="atbash-alphabet ${rowClass('bottom')}" data-atbash-row="bottom">${bottomRow}</div>
+      <p>Respuesta: ${escapedAnswer}</p>
+      <button type="button" data-atbash-clear ${state.packet ? '' : 'disabled'}>Limpiar</button>
+      <p>${escapedFeedback}</p>
+    `;
+  }
+
+  function renderText() {
+    const lines = [
+      'Atbash por inversión',
+      `Objetivo cifrado: ${ciphertextText() || 'esperando paquete'}`,
+      `Respuesta: ${state.answer || '...'}`,
+      state.lastPressed
+        ? `Última pulsación: ${state.lastPressed.top} → ${state.lastPressed.bottom}`
+        : 'Última pulsación: ninguna',
+      state.feedback || 'Estado: esperando envío',
+    ];
+
+    container.textContent = lines.join('\n');
   }
 
   function render() {
@@ -147,41 +161,13 @@ export function createAtbashGrid(container, { onAnswerChange } = {}) {
     }
 
     container.dataset.component = 'atbash-grid';
-    const ciphertext = state.revealed ? (state.packet?.ciphertext ?? 'esperando paquete') : 'BLOQUEADO HASTA SINTONIZAR';
-    const selected = state.revealed ? encryptedSelectionFromMask(ciphertextText(), state.selectionMask) : 'BLOQUEADO';
-    const progress = `${selectedCount()}/${targetLength()}`;
-    const remainingByLetter = remainingCountByLetter(ciphertextText(), state.selectionMask);
 
     if (typeof container.innerHTML === 'string' && typeof container.addEventListener === 'function') {
-      const alphabetButtons = [...TOP_ROW].map((letter) => {
-        const remaining = remainingByLetter.get(letter) ?? 0;
-        const disabled = !canInteract() || remaining === 0;
-        return `<button type="button" data-atbash-alpha="${letter}" ${disabled ? 'disabled' : ''}>${letter}</button>`;
-      }).join('');
-
-      container.innerHTML = `
-        <p><strong>Atbash por inversión</strong></p>
-        <p>Pulsa letras del alfabeto para completar la palabra cifrada y luego voltea el alfabeto para descifrarla.</p>
-        <p>Objetivo cifrado: ${ciphertext}</p>
-        <div data-atbash-alphabet>${alphabetButtons}</div>
-        <p>Selección cifrada: ${selected}</p>
-        <p>Progreso: ${progress}</p>
-        <button type="button" data-atbash-flip ${!canFlip() ? 'disabled' : ''}>Voltear alfabeto</button>
-        <button type="button" data-atbash-clear ${!canInteract() ? 'disabled' : ''}>Limpiar</button>
-        <p>Plaintext: ${state.answer || '...'}</p>
-        <p>${state.feedback ? `Estado: ${state.feedback}` : 'Estado: esperando envío'}</p>
-      `;
+      renderInteractive();
       return;
     }
 
-    container.textContent = [
-      'Atbash por inversión',
-      `Objetivo cifrado: ${ciphertext}`,
-      `Selección cifrada: ${selected}`,
-      `Progreso: ${progress}`,
-      `Plaintext: ${state.answer || '...'}`,
-      state.feedback ? `Estado: ${state.feedback}` : 'Estado: esperando envío',
-    ].join('\n');
+    renderText();
   }
 
   bindInteractions();
@@ -197,16 +183,15 @@ export function createAtbashGrid(container, { onAnswerChange } = {}) {
       state.revealed = Boolean(revealed);
       if (changedPacket) {
         state.feedback = '';
-        clearSelection();
-      } else if (!packet) {
-        state.selectionMask = [];
-      } else if (state.selectionMask.length !== targetLength()) {
-        state.selectionMask = buildSelectionMask(ciphertextText());
+        clearAnswer();
       }
       render();
     },
     setAnswer(answer) {
       state.answer = normalizeAnswer(answer);
+      if (!state.answer) {
+        state.lastPressed = null;
+      }
       notifyAnswerChange();
       render();
     },
@@ -218,7 +203,7 @@ export function createAtbashGrid(container, { onAnswerChange } = {}) {
       render();
     },
     setSelection() {
-      // no-op: Atbash selection is now driven by alphabet button input.
+      // no-op: compatibility with the field-agent controller contract.
     },
     setRevealed(revealed) {
       state.revealed = Boolean(revealed);
