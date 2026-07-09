@@ -83,6 +83,39 @@ test('atbash grid disables presses once the ciphertext alphabetic length is comp
   assert.match(container.innerHTML, /data-atbash-top="E"[^>]*disabled/i);
 });
 
+test('atbash grid preserves non-letters in the answer template', () => {
+  const container = createInteractiveContainer();
+  const grid = createAtbashGrid(container);
+
+  grid.setPacket({ id: 'packet-2b', ciphertext: 'A-B' }, { revealed: true });
+  container.triggerTop('A');
+
+  assert.equal(grid.getAnswer(), 'Z');
+  assert.match(container.innerHTML, /Respuesta:\s+Z-_/i);
+});
+
+test('atbash grid rebuilds the rendered template when answer is synced externally', () => {
+  const container = createInteractiveContainer();
+  const grid = createAtbashGrid(container);
+
+  grid.setPacket({ id: 'packet-2bb', ciphertext: 'A-B' }, { revealed: true });
+  grid.setAnswer('Z');
+
+  assert.equal(grid.getAnswer(), 'Z');
+  assert.match(container.innerHTML, /Respuesta:\s+Z-_/i);
+});
+
+test('atbash grid disables the alphabet when the packet has no letters', () => {
+  const container = createInteractiveContainer();
+  const grid = createAtbashGrid(container);
+
+  grid.setPacket({ id: 'packet-2c', ciphertext: '---' }, { revealed: true });
+
+  assert.match(container.innerHTML, /data-atbash-top="A"[^>]*disabled/i);
+  container.triggerTop('A');
+  assert.equal(grid.getAnswer(), '');
+});
+
 test('atbash grid clear resets the answer, highlight state, and pressability', () => {
   const container = createInteractiveContainer();
   const grid = createAtbashGrid(container);
@@ -109,4 +142,14 @@ test('atbash grid keeps a text-only fallback render path', () => {
   assert.equal(grid.getAnswer(), 'ZY');
   assert.match(container.textContent, /Atbash/i);
   assert.match(container.textContent, /Respuesta:\s+ZY/i);
+});
+
+test('atbash grid text-only fallback also uses the rendered answer template', () => {
+  const container = createTextOnlyContainer();
+  const grid = createAtbashGrid(container);
+
+  grid.setPacket({ id: 'packet-4b', ciphertext: 'A-B' }, { revealed: true });
+  grid.setAnswer('Z');
+
+  assert.match(container.textContent, /Respuesta:\s+Z-_/i);
 });

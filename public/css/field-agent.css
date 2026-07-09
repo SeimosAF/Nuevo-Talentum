@@ -39,6 +39,12 @@
   opacity: 0.45;
 }
 
+.atbash-key--top[aria-pressed='true'] {
+  background: rgba(117, 167, 255, 0.22);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px rgba(117, 167, 255, 0.35);
+}
+
 .atbash-key--bottom[data-active='true'] {
   background: var(--accent);
   border-color: var(--accent);

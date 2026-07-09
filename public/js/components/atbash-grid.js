@@ -22,18 +22,43 @@ function countAlphabeticChars(value) {
   return [...String(value ?? '')].reduce((count, char) => count + (isAlphabeticChar(char) ? 1 : 0), 0);
 }
 
+function hasNonAlphabeticChars(value) {
+  return [...String(value ?? '')].some(char => !isAlphabeticChar(char));
+}
+
 function mirrorLetter(letter) {
   const index = TOP_ROW.indexOf(String(letter ?? '').toUpperCase());
   return index === -1 ? null : BOTTOM_ROW[index];
+}
+
+function buildAnswerTemplate(ciphertext, revealedLetters) {
+  if (!hasNonAlphabeticChars(ciphertext)) {
+    return [...revealedLetters].join('');
+  }
+
+  const letters = [...revealedLetters];
+  let revealIndex = 0;
+
+  return [...String(ciphertext ?? '')].map(char => {
+    if (!isAlphabeticChar(char)) {
+      return char;
+    }
+
+    const revealed = letters[revealIndex] ?? '_';
+    revealIndex += 1;
+    return revealed;
+  }).join('');
 }
 
 export function createAtbashGrid(container, { onAnswerChange } = {}) {
   const state = {
     packet: null,
     answer: '',
+    displayAnswer: '',
     feedback: '',
     revealed: false,
     lastPressed: null,
+    revealedLetters: [],
   };
   let interactionBound = false;
 
@@ -52,7 +77,7 @@ export function createAtbashGrid(container, { onAnswerChange } = {}) {
   }
 
   function answerLength() {
-    return countAlphabeticChars(state.answer);
+    return state.revealedLetters.length;
   }
 
   function canInteract() {
@@ -60,11 +85,13 @@ export function createAtbashGrid(container, { onAnswerChange } = {}) {
   }
 
   function isComplete() {
-    return targetLength() > 0 && answerLength() >= targetLength();
+    return answerLength() >= targetLength();
   }
 
   function clearAnswer() {
+    state.revealedLetters = [];
     state.answer = '';
+    state.displayAnswer = buildAnswerTemplate(ciphertextText(), state.revealedLetters);
     state.lastPressed = null;
     notifyAnswerChange();
   }
@@ -79,7 +106,9 @@ export function createAtbashGrid(container, { onAnswerChange } = {}) {
       return false;
     }
 
+    state.revealedLetters = [...state.revealedLetters, mirrored];
     state.answer = `${state.answer}${mirrored}`;
+    state.displayAnswer = buildAnswerTemplate(ciphertextText(), state.revealedLetters);
     state.lastPressed = {
       top: String(letter).toUpperCase(),
       bottom: mirrored,
@@ -120,7 +149,7 @@ export function createAtbashGrid(container, { onAnswerChange } = {}) {
     const revealed = state.revealed ? 'true' : 'false';
     const canPress = canInteract() && !isComplete();
     const escapedCiphertext = escapeHtml(ciphertextText() || 'esperando paquete');
-    const escapedAnswer = escapeHtml(state.answer || '...');
+    const escapedAnswer = escapeHtml(state.displayAnswer || state.answer || '...');
     const escapedFeedback = escapeHtml(state.feedback || 'Estado: esperando envío');
     const topRow = [...TOP_ROW].map(letter => (
       `<button type="button" class="atbash-key atbash-key--top" data-atbash-top="${letter}" ${!canPress ? 'disabled' : ''} aria-pressed="${state.lastPressed?.top === letter ? 'true' : 'false'}">${letter}</button>`
@@ -145,7 +174,7 @@ export function createAtbashGrid(container, { onAnswerChange } = {}) {
     const lines = [
       'Atbash por inversión',
       `Objetivo cifrado: ${ciphertextText() || 'esperando paquete'}`,
-      `Respuesta: ${state.answer || '...'}`,
+      `Respuesta: ${state.displayAnswer || state.answer || '...'}`,
       state.lastPressed
         ? `Última pulsación: ${state.lastPressed.top} → ${state.lastPressed.bottom}`
         : 'Última pulsación: ninguna',
@@ -184,11 +213,18 @@ export function createAtbashGrid(container, { onAnswerChange } = {}) {
       if (changedPacket) {
         state.feedback = '';
         clearAnswer();
+      } else if (!packet) {
+        state.revealedLetters = [];
+        state.answer = '';
+        state.displayAnswer = '';
+        state.lastPressed = null;
       }
       render();
     },
     setAnswer(answer) {
       state.answer = normalizeAnswer(answer);
+      state.revealedLetters = [...state.answer].filter(char => isAlphabeticChar(char));
+      state.displayAnswer = buildAnswerTemplate(ciphertextText(), state.revealedLetters);
       if (!state.answer) {
         state.lastPressed = null;
       }
