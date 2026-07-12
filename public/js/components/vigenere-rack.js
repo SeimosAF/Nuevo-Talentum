@@ -525,7 +525,7 @@ export function createVigenereRack(container, { onAnswerChange } = {}) {
           <div data-vigenere-guesses>${guessControls}</div>
         </section>
         <p>Respuesta: ${escapedAnswer}</p>
-        <p data-vigenere-preview="true" data-preview-active="${previewActive ? 'true' : 'false'}">Previsualización: ${escapedPreview}</p>
+        <p data-vigenere-preview="${previewActive ? 'true' : 'false'}" data-preview-active="${previewActive ? 'true' : 'false'}">Previsualización: ${escapedPreview}</p>
         <p>${escapedFeedbackLine}</p>
       `;
     }

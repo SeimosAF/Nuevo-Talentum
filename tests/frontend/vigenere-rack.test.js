@@ -135,6 +135,7 @@ test('moving slider updates preview only and does not commit decoded answer', ()
   container.trigger('[data-vigenere-scan]');
   container.trigger('[data-vigenere-length]', { vigenereLength: '2' });
   container.trigger('[data-vigenere-slot]', { vigenereSlot: '0' });
+  assert.match(container.innerHTML, /data-vigenere-preview="false"/i);
   const baselineAnswer = rack.getAnswer();
   const baselineCalls = [...onAnswerCalls];
   container.trigger('[data-vigenere-slider]', { vigenereSlider: 'M' });
