@@ -643,10 +643,15 @@ export function createVigenereRack(container, { onAnswerChange } = {}) {
       const previousPacketId = state.packet?.id ?? null;
       const nextPacketId = packet?.id ?? null;
       const changedPacket = previousPacketId !== nextPacketId;
+      const nextRevealed = Boolean(revealed);
+      const wasRevealed = state.revealed;
 
       state.packet = packet;
-      state.revealed = Boolean(revealed);
+      state.revealed = nextRevealed;
       if (changedPacket) {
+        state.feedback = '';
+        resetSlotState();
+      } else if (wasRevealed && !nextRevealed) {
         state.feedback = '';
         resetSlotState();
       }
@@ -666,7 +671,13 @@ export function createVigenereRack(container, { onAnswerChange } = {}) {
       render();
     },
     setRevealed(revealed) {
-      state.revealed = Boolean(revealed);
+      const nextRevealed = Boolean(revealed);
+      const wasRevealed = state.revealed;
+      state.revealed = nextRevealed;
+      if (wasRevealed && !nextRevealed) {
+        state.feedback = '';
+        resetSlotState();
+      }
       render();
     },
   };

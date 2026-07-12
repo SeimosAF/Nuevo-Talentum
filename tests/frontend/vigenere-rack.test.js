@@ -272,6 +272,29 @@ test('unrevealed mode masks ciphertext track and does not leak raw ciphertext', 
   assert.ok(spanChars.every(char => char === '•'));
 });
 
+test('relocking after progress clears solved state and hidden metadata', () => {
+  const container = createInteractiveContainer();
+  const rack = createVigenereRack(container);
+  const packet = { id: 'p-relock', ciphertext: 'VTPB', cipher_key: 'SOLS' };
+
+  rack.setPacket(packet, { revealed: true });
+  container.trigger('[data-vigenere-scan]');
+  container.trigger('[data-vigenere-length]', { vigenereLength: '4' });
+  container.trigger('[data-vigenere-slot]', { vigenereSlot: '0' });
+  container.trigger('[data-vigenere-guess]', { vigenereGuess: 'S' });
+
+  assert.notEqual(rack.getAnswer(), '');
+  rack.setPacket(packet, { revealed: false });
+
+  assert.equal(rack.getAnswer(), '');
+  assert.match(container.textContent, /Longitud activa: -/i);
+  assert.match(container.textContent, /Respuesta: \.\.\./i);
+  assert.match(container.textContent, /Previsualización: \.\.\./i);
+  assert.ok(!container.innerHTML.includes('data-state="resolved"'));
+  assert.ok(!container.innerHTML.includes('data-vigenere-slot='));
+  assert.ok(!container.innerHTML.includes('VTPB'));
+});
+
 test('setAnswer syncs decoded preview state for later preview and confirm actions', () => {
   const container = createInteractiveContainer();
   const rack = createVigenereRack(container);

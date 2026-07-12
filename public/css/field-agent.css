@@ -73,6 +73,21 @@
   transition: background 180ms ease, border-color 180ms ease, box-shadow 180ms ease, opacity 180ms ease;
 }
 
+.vigenere-slot[disabled],
+[data-vigenere-slot][disabled] {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.vigenere-slot[disabled],
+.vigenere-slider-console [disabled],
+[data-vigenere-key-rack] [disabled],
+[data-vigenere-candidates] [disabled],
+[data-vigenere-slider-console] [disabled] {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
 .vigenere-slot[data-state='pending'],
 .vigenere-slot[data-state='locked'],
 [data-vigenere-slot][data-state='pending'],
