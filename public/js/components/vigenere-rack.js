@@ -85,6 +85,9 @@ export function createVigenereRack(container, { onAnswerChange } = {}) {
     chosenLength: null,
     activeSlot: 0,
     slotGuesses: [],
+    resolvedSlots: [],
+    previewLetter: '',
+    previewAnswer: '',
     decodedMask: [],
     decodedAnswer: '',
   };
@@ -108,11 +111,71 @@ export function createVigenereRack(container, { onAnswerChange } = {}) {
     return Boolean(state.packet) && state.revealed;
   }
 
+  function slotIndexForCipherChar(cipherIndex) {
+    if (!state.chosenLength || !Number.isInteger(cipherIndex) || cipherIndex < 0) {
+      return null;
+    }
+
+    const ciphertext = [...ciphertextText()];
+    if (cipherIndex >= ciphertext.length || !isAlphabeticChar(ciphertext[cipherIndex])) {
+      return null;
+    }
+
+    let alphabeticOffset = 0;
+    for (let index = 0; index <= cipherIndex; index += 1) {
+      if (!isAlphabeticChar(ciphertext[index])) {
+        continue;
+      }
+      if (index === cipherIndex) {
+        return alphabeticOffset % state.chosenLength;
+      }
+      alphabeticOffset += 1;
+    }
+
+    return null;
+  }
+
+  function computePreviewAnswer(previewLetter) {
+    const guess = normalizeGuess(previewLetter);
+    if (!guess || !state.chosenLength || state.resolvedSlots[state.activeSlot]) {
+      return state.decodedAnswer;
+    }
+
+    const ciphertext = [...ciphertextText()];
+    const preview = [...state.decodedAnswer];
+    for (let index = 0; index < ciphertext.length; index += 1) {
+      if (slotIndexForCipherChar(index) !== state.activeSlot || state.decodedMask[index]) {
+        continue;
+      }
+      preview[index] = decryptChar(ciphertext[index], guess);
+    }
+
+    return preview.join('');
+  }
+
+  function findNextUnresolvedSlot(currentSlot) {
+    if (!state.chosenLength || !state.resolvedSlots.length) {
+      return 0;
+    }
+
+    for (let offset = 1; offset <= state.chosenLength; offset += 1) {
+      const candidate = (currentSlot + offset) % state.chosenLength;
+      if (!state.resolvedSlots[candidate]) {
+        return candidate;
+      }
+    }
+
+    return currentSlot;
+  }
+
   function resetSlotState() {
     state.candidateLengths = [];
     state.chosenLength = null;
     state.activeSlot = 0;
     state.slotGuesses = [];
+    state.resolvedSlots = [];
+    state.previewLetter = '';
+    state.previewAnswer = '';
     state.decodedMask = buildDecodedMask(ciphertextText());
     state.decodedAnswer = buildDecodedAnswer(ciphertextText());
     state.answer = '';
@@ -129,6 +192,9 @@ export function createVigenereRack(container, { onAnswerChange } = {}) {
       state.chosenLength = null;
       state.activeSlot = 0;
       state.slotGuesses = [];
+      state.resolvedSlots = [];
+      state.previewLetter = '';
+      state.previewAnswer = '';
       state.decodedMask = buildDecodedMask(ciphertextText());
       state.decodedAnswer = buildDecodedAnswer(ciphertextText());
       state.answer = '';
@@ -147,8 +213,11 @@ export function createVigenereRack(container, { onAnswerChange } = {}) {
     state.chosenLength = nextLength;
     state.activeSlot = 0;
     state.slotGuesses = Array.from({ length: nextLength }, () => '');
+    state.resolvedSlots = Array.from({ length: nextLength }, () => false);
+    state.previewLetter = '';
     state.decodedMask = buildDecodedMask(ciphertextText());
     state.decodedAnswer = buildDecodedAnswer(ciphertextText());
+    state.previewAnswer = state.decodedAnswer;
     state.answer = state.decodedAnswer;
     notifyAnswerChange();
     return true;
@@ -161,35 +230,41 @@ export function createVigenereRack(container, { onAnswerChange } = {}) {
     }
 
     state.activeSlot = nextSlot;
+    state.previewLetter = '';
+    state.previewAnswer = state.decodedAnswer;
+    return true;
+  }
+
+  function setPreviewLetter(letter) {
+    if (!canInteract() || !state.chosenLength || state.resolvedSlots[state.activeSlot]) {
+      return false;
+    }
+
+    const guess = normalizeGuess(letter);
+    if (!guess) {
+      return false;
+    }
+
+    state.previewLetter = guess;
+    state.previewAnswer = computePreviewAnswer(guess);
     return true;
   }
 
   function revealSlot(slotIndex, keyLetter) {
     const ciphertext = [...ciphertextText()];
     const decoded = [...state.decodedAnswer];
-    let alphabeticOffset = 0;
     for (let index = 0; index < ciphertext.length; index += 1) {
-      if (!isAlphabeticChar(ciphertext[index])) {
-        continue;
-      }
-
-      if ((alphabeticOffset % state.chosenLength) !== slotIndex) {
-        alphabeticOffset += 1;
-        continue;
-      }
-
-      if (state.decodedMask[index]) {
-        alphabeticOffset += 1;
+      if (slotIndexForCipherChar(index) !== slotIndex || state.decodedMask[index]) {
         continue;
       }
 
       decoded[index] = decryptChar(ciphertext[index], keyLetter);
       state.decodedMask[index] = true;
-      alphabeticOffset += 1;
     }
 
     state.decodedAnswer = decoded.join('');
     state.answer = state.decodedAnswer;
+    state.previewAnswer = state.decodedAnswer;
     notifyAnswerChange();
   }
 
@@ -204,13 +279,20 @@ export function createVigenereRack(container, { onAnswerChange } = {}) {
     }
 
     const slot = state.activeSlot;
-    state.slotGuesses[slot] = guess;
+    if (state.resolvedSlots[slot]) {
+      return false;
+    }
+
     const expected = keyText()[slot] ?? '';
     if (guess !== expected) {
       return false;
     }
 
     revealSlot(slot, guess);
+    state.slotGuesses[slot] = guess;
+    state.resolvedSlots[slot] = true;
+    state.previewLetter = '';
+    state.activeSlot = findNextUnresolvedSlot(slot);
     return true;
   }
 
@@ -236,6 +318,13 @@ export function createVigenereRack(container, { onAnswerChange } = {}) {
       const slotButton = event.target.closest('[data-vigenere-slot]');
       if (slotButton) {
         chooseSlot(slotButton.dataset.vigenereSlot);
+        render();
+        return;
+      }
+
+      const sliderButton = event.target.closest('[data-vigenere-slider]');
+      if (sliderButton) {
+        setPreviewLetter(sliderButton.dataset.vigenereSlider);
         render();
         return;
       }
@@ -268,6 +357,7 @@ export function createVigenereRack(container, { onAnswerChange } = {}) {
     const escapedSelectedLength = escapeHtml(selectedLength);
     const escapedActiveSlotLabel = escapeHtml(activeSlotLabel);
     const escapedAnswer = escapeHtml(state.answer || '...');
+    const escapedPreview = escapeHtml(state.previewAnswer || state.decodedAnswer || '...');
     const escapedFeedbackLine = escapeHtml(feedbackLine);
     const summary = [
       'Soporte Vigenère',
@@ -279,6 +369,7 @@ export function createVigenereRack(container, { onAnswerChange } = {}) {
       'Tabla de Vigenère:',
       VIGENERE_TABLE,
       `Respuesta: ${state.answer || '...'}`,
+      `Previsualización: ${state.previewAnswer || state.decodedAnswer || '...'}`,
       state.feedback ? `Estado: ${state.feedback}` : 'Estado: esperando envío',
     ].join('\n');
     container.textContent = summary;
@@ -289,24 +380,37 @@ export function createVigenereRack(container, { onAnswerChange } = {}) {
       )).join('');
       const slotControls = state.chosenLength
         ? Array.from({ length: state.chosenLength }, (_, slot) => (
-          `<button type="button" data-vigenere-slot="${slot}" ${slot === state.activeSlot ? 'aria-current="true"' : ''}>Slot ${slot + 1}</button>`
+          `<button type="button" data-vigenere-slot="${slot}" data-state="${state.resolvedSlots[slot] ? 'resolved' : (slot === state.activeSlot ? 'active' : 'pending')}" ${slot === state.activeSlot ? 'aria-current="true"' : ''}>Slot ${slot + 1}</button>`
         )).join('')
         : '';
-      const guessControls = [...ALPHABET].map(letter => (
-        `<button type="button" data-vigenere-guess="${letter}" ${!state.chosenLength || !canInteract() ? 'disabled' : ''}>${letter}</button>`
+      const sliderControls = [...ALPHABET].map(letter => (
+        `<button type="button" data-vigenere-slider="${letter}" ${!state.chosenLength || !canInteract() || state.resolvedSlots[state.activeSlot] ? 'disabled' : ''}>${letter}</button>`
       )).join('');
+      const guessControls = [...ALPHABET].map(letter => (
+        `<button type="button" data-vigenere-guess="${letter}" ${!state.chosenLength || !canInteract() || state.resolvedSlots[state.activeSlot] ? 'disabled' : ''}>${letter}</button>`
+      )).join('');
+      const ciphertextChars = [...String(ciphertextText() ?? '')].map((char, index) => {
+        const slot = slotIndexForCipherChar(index);
+        const isActive = slot !== null && slot === state.activeSlot;
+        const slotGroup = isActive ? ` data-slot-group="slot-${state.activeSlot}"` : '';
+        return `<span data-vigenere-char-index="${index}" data-slot-active="${isActive ? 'true' : 'false'}"${slotGroup}>${escapeHtml(char)}</span>`;
+      }).join('');
+      const previewActive = Boolean(state.previewLetter && state.previewAnswer !== state.decodedAnswer);
 
       container.innerHTML = `
         <p><strong>Soporte Vigenère</strong></p>
         <p>Texto cifrado: ${escapedCiphertext}</p>
+        <div data-vigenere-ciphertext>${ciphertextChars || '<span>sin texto</span>'}</div>
         <p>Regleta de clave: ${escapedKeywordRack}</p>
         <button type="button" data-vigenere-scan ${!canInteract() ? 'disabled' : ''}>Escanear periodos</button>
         <div data-vigenere-candidates>${lengthControls || '<span>Sin candidatos todavía</span>'}</div>
         <p>Longitud activa: ${escapedSelectedLength}</p>
         <p>${escapedActiveSlotLabel}</p>
         <div data-vigenere-slots>${slotControls || '<span>Selecciona una longitud.</span>'}</div>
+        <div data-vigenere-slider-rack>${sliderControls}</div>
         <div data-vigenere-guesses>${guessControls}</div>
         <p>Respuesta: ${escapedAnswer}</p>
+        <p data-vigenere-preview="${previewActive ? 'true' : 'false'}">Previsualización: ${escapedPreview}</p>
         <p>${escapedFeedbackLine}</p>
       `;
     }
