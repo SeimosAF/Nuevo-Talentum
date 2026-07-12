@@ -93,6 +93,105 @@ function candidateLengthsFor(ciphertext) {
   return candidates;
 }
 
+function createAudioCuePlayer() {
+  const AudioContextCtor = globalThis.AudioContext ?? globalThis.webkitAudioContext;
+  let disabled = false;
+  let context = null;
+
+  function getContext() {
+    if (disabled) {
+      return null;
+    }
+
+    if (context) {
+      return context;
+    }
+
+    if (typeof AudioContextCtor !== 'function') {
+      disabled = true;
+      return null;
+    }
+
+    try {
+      context = new AudioContextCtor();
+      return context;
+    } catch {
+      disabled = true;
+      return null;
+    }
+  }
+
+  function playTone({ frequency, duration, type, gain }) {
+    const audioContext = getContext();
+    if (!audioContext) {
+      return;
+    }
+
+    try {
+      if (audioContext.state === 'suspended' && typeof audioContext.resume === 'function') {
+        const resumeResult = audioContext.resume();
+        if (resumeResult && typeof resumeResult.catch === 'function') {
+          resumeResult.catch(() => {
+            disabled = true;
+          });
+        }
+      }
+
+      if (typeof audioContext.createOscillator !== 'function' || typeof audioContext.createGain !== 'function') {
+        disabled = true;
+        return;
+      }
+
+      const oscillator = audioContext.createOscillator();
+      const gainNode = audioContext.createGain();
+      const startTime = audioContext.currentTime ?? 0;
+      const endTime = startTime + duration;
+
+      oscillator.type = type;
+      oscillator.frequency.value = frequency;
+      gainNode.gain.value = gain;
+      oscillator.connect(gainNode);
+      gainNode.connect(audioContext.destination);
+
+      if (typeof gainNode.gain.setValueAtTime === 'function') {
+        gainNode.gain.setValueAtTime(gain, startTime);
+      }
+      if (typeof gainNode.gain.exponentialRampToValueAtTime === 'function') {
+        gainNode.gain.exponentialRampToValueAtTime(0.0001, endTime);
+      }
+
+      if (typeof oscillator.start === 'function') {
+        oscillator.start(startTime);
+      }
+      if (typeof oscillator.stop === 'function') {
+        oscillator.stop(endTime);
+      }
+
+      if (typeof oscillator.disconnect === 'function' && typeof gainNode.disconnect === 'function') {
+        oscillator.onended = () => {
+          try {
+            oscillator.disconnect();
+            gainNode.disconnect();
+          } catch {
+            // Ignore teardown failures; cues should never break gameplay.
+          }
+        };
+      }
+    } catch {
+      disabled = true;
+    }
+  }
+
+  return {
+    success() {
+      playTone({ frequency: 659.25, duration: 0.08, type: 'sine', gain: 0.04 });
+    },
+    error() {
+      playTone({ frequency: 196, duration: 0.12, type: 'triangle', gain: 0.05 });
+    },
+  };
+}
+
 export function createVigenereRack(container, { onAnswerChange } = {}) {
   const state = {
     packet: null,
@@ -110,6 +209,7 @@ export function createVigenereRack(container, { onAnswerChange } = {}) {
     decodedAnswer: '',
   };
   let interactionBound = false;
+  const audioCue = createAudioCuePlayer();
 
   function notifyAnswerChange() {
     if (typeof onAnswerChange === 'function') {
@@ -323,6 +423,7 @@ export function createVigenereRack(container, { onAnswerChange } = {}) {
     state.answer = state.decodedAnswer;
     state.previewAnswer = state.decodedAnswer;
     notifyAnswerChange();
+    audioCue.success();
   }
 
   function guessSlotKey(letterGuess) {
@@ -343,6 +444,7 @@ export function createVigenereRack(container, { onAnswerChange } = {}) {
     const expected = keyText()[slot] ?? '';
     if (guess !== expected) {
       state.feedback = 'Esa letra no encaja en este slot. Prueba otra.';
+      audioCue.error();
       return false;
     }
 

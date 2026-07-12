@@ -36,6 +36,63 @@ function createInteractiveContainer() {
   };
 }
 
+function createFakeAudioContextRecorder() {
+  const cues = [];
+
+  class FakeGainNode {
+    constructor() {
+      this.gain = {
+        value: 0,
+        setValueAtTime() {},
+        exponentialRampToValueAtTime() {},
+      };
+    }
+
+    connect() {}
+
+    disconnect() {}
+  }
+
+  class FakeOscillator {
+    constructor() {
+      this.frequency = { value: 0 };
+      this.type = 'sine';
+    }
+
+    connect() {}
+
+    start() {
+      cues.push({ frequency: this.frequency.value, type: this.type });
+    }
+
+    stop() {}
+
+    disconnect() {}
+  }
+
+  class FakeAudioContext {
+    constructor() {
+      this.state = 'running';
+      this.currentTime = 0;
+      this.destination = {};
+    }
+
+    createOscillator() {
+      return new FakeOscillator();
+    }
+
+    createGain() {
+      return new FakeGainNode();
+    }
+
+    resume() {
+      return Promise.resolve();
+    }
+  }
+
+  return { cues, FakeAudioContext };
+}
+
 test('period scan returns candidate lengths and choosing one sets slot mode', () => {
   const container = createInteractiveContainer();
   const rack = createVigenereRack(container);
@@ -273,4 +330,69 @@ test('wrong confirm keeps solved progress and shows guided feedback', () => {
     container.innerHTML,
     /data-vigenere-slot="1"[^>]*data-state="active"[^>]*aria-current="true"/i,
   );
+});
+
+test('audio cues are inert without AudioContext and do not break confirm flow', () => {
+  const originalAudioContext = globalThis.AudioContext;
+  const originalWebkitAudioContext = globalThis.webkitAudioContext;
+
+  try {
+    globalThis.AudioContext = undefined;
+    globalThis.webkitAudioContext = undefined;
+
+    const container = createInteractiveContainer();
+    const rack = createVigenereRack(container);
+    rack.setPacket({ id: 'p-audio-fallback', ciphertext: 'VTPB', cipher_key: 'SOLS' }, { revealed: true });
+
+    container.trigger('[data-vigenere-scan]');
+    container.trigger('[data-vigenere-length]', { vigenereLength: '2' });
+    container.trigger('[data-vigenere-slot]', { vigenereSlot: '0' });
+    container.triggerInput('[data-vigenere-range]', 18);
+    container.trigger('[data-vigenere-confirm]');
+
+    container.trigger('[data-vigenere-slot]', { vigenereSlot: '1' });
+    container.triggerInput('[data-vigenere-range]', 23);
+    assert.doesNotThrow(() => {
+      container.trigger('[data-vigenere-confirm]');
+    });
+
+    assert.equal(rack.getAnswer(), 'D.X.');
+    assert.match(container.textContent, /Estado: Esa letra no encaja en este slot\. Prueba otra\./i);
+  } finally {
+    globalThis.AudioContext = originalAudioContext;
+    globalThis.webkitAudioContext = originalWebkitAudioContext;
+  }
+});
+
+test('audio cues play on correct and wrong confirm transitions', () => {
+  const originalAudioContext = globalThis.AudioContext;
+  const originalWebkitAudioContext = globalThis.webkitAudioContext;
+  const { cues, FakeAudioContext } = createFakeAudioContextRecorder();
+
+  try {
+    globalThis.AudioContext = FakeAudioContext;
+    globalThis.webkitAudioContext = undefined;
+
+    const container = createInteractiveContainer();
+    const rack = createVigenereRack(container);
+    rack.setPacket({ id: 'p-audio-cues', ciphertext: 'VTPB', cipher_key: 'SOLS' }, { revealed: true });
+
+    container.trigger('[data-vigenere-scan]');
+    container.trigger('[data-vigenere-length]', { vigenereLength: '2' });
+    container.trigger('[data-vigenere-slot]', { vigenereSlot: '0' });
+    container.triggerInput('[data-vigenere-range]', 18);
+    container.trigger('[data-vigenere-confirm]');
+
+    container.trigger('[data-vigenere-slot]', { vigenereSlot: '1' });
+    container.triggerInput('[data-vigenere-range]', 23);
+    container.trigger('[data-vigenere-confirm]');
+
+    assert.deepEqual(cues, [
+      { frequency: 659.25, type: 'sine' },
+      { frequency: 196, type: 'triangle' },
+    ]);
+  } finally {
+    globalThis.AudioContext = originalAudioContext;
+    globalThis.webkitAudioContext = originalWebkitAudioContext;
+  }
 });
