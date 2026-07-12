@@ -95,6 +95,51 @@ test('slot mapping counts only alphabetic ciphertext chars', () => {
   assert.equal(rack.getAnswer(), 'D.-X.');
 });
 
+test('slot transitions from active to resolved and resolved slot cannot be edited', () => {
+  const container = createInteractiveContainer();
+  const rack = createVigenereRack(container);
+  rack.setPacket({ id: 'p-slot', ciphertext: 'VTPB', cipher_key: 'SOLS' }, { revealed: true });
+
+  container.trigger('[data-vigenere-scan]');
+  container.trigger('[data-vigenere-length]', { vigenereLength: '4' });
+  container.trigger('[data-vigenere-slot]', { vigenereSlot: '0' });
+  container.trigger('[data-vigenere-guess]', { vigenereGuess: 'S' });
+
+  assert.match(container.innerHTML, /data-vigenere-slot="0"[^>]*data-state="resolved"/i);
+  const solved = rack.getAnswer();
+  container.trigger('[data-vigenere-slot]', { vigenereSlot: '0' });
+  container.trigger('[data-vigenere-guess]', { vigenereGuess: 'A' });
+  assert.equal(rack.getAnswer(), solved);
+});
+
+test('moving slider updates preview only and does not commit decoded answer', () => {
+  const container = createInteractiveContainer();
+  const rack = createVigenereRack(container);
+  rack.setPacket({ id: 'p-preview', ciphertext: 'VTPB', cipher_key: 'SOLS' }, { revealed: true });
+
+  container.trigger('[data-vigenere-scan]');
+  container.trigger('[data-vigenere-length]', { vigenereLength: '2' });
+  container.trigger('[data-vigenere-slot]', { vigenereSlot: '0' });
+  container.trigger('[data-vigenere-slider]', { vigenereSlider: 'M' });
+
+  assert.equal(rack.getAnswer(), '....');
+  assert.match(container.innerHTML, /data-vigenere-preview="true"/i);
+});
+
+test('active slot marks only matching ciphertext positions with shared group id', () => {
+  const container = createInteractiveContainer();
+  const rack = createVigenereRack(container);
+  rack.setPacket({ id: 'p-map', ciphertext: 'VT-PB', cipher_key: 'SOLS' }, { revealed: true });
+
+  container.trigger('[data-vigenere-scan]');
+  container.trigger('[data-vigenere-length]', { vigenereLength: '2' });
+  container.trigger('[data-vigenere-slot]', { vigenereSlot: '0' });
+
+  assert.match(container.innerHTML, /data-vigenere-char-index="0"[^>]*data-slot-active="true"/i);
+  assert.match(container.innerHTML, /data-vigenere-char-index="2"[^>]*data-slot-active="false"/i);
+  assert.match(container.innerHTML, /data-vigenere-char-index="3"[^>]*data-slot-active="true"/i);
+});
+
 test('render escapes dynamic packet and feedback text in innerHTML', () => {
   const container = createInteractiveContainer();
   const rack = createVigenereRack(container);
