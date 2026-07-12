@@ -342,9 +342,11 @@ export function createVigenereRack(container, { onAnswerChange } = {}) {
 
     const expected = keyText()[slot] ?? '';
     if (guess !== expected) {
+      state.feedback = 'Esa letra no encaja en este slot. Prueba otra.';
       return false;
     }
 
+    state.feedback = '';
     revealSlot(slot, guess);
     state.slotGuesses[slot] = guess;
     state.resolvedSlots[slot] = true;

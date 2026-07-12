@@ -249,3 +249,28 @@ test('range/step/confirm flow previews and commits selected letter', () => {
   container.trigger('[data-vigenere-confirm]');
   assert.equal(rack.getAnswer(), 'D.X.');
 });
+
+test('wrong confirm keeps solved progress and shows guided feedback', () => {
+  const container = createInteractiveContainer();
+  const rack = createVigenereRack(container);
+  rack.setPacket({ id: 'p-range-wrong', ciphertext: 'VTPB', cipher_key: 'SOLS' }, { revealed: true });
+
+  container.trigger('[data-vigenere-scan]');
+  container.trigger('[data-vigenere-length]', { vigenereLength: '2' });
+  container.trigger('[data-vigenere-slot]', { vigenereSlot: '0' });
+  container.triggerInput('[data-vigenere-range]', 18); // S
+  container.trigger('[data-vigenere-confirm]');
+  const solvedProgress = rack.getAnswer();
+  assert.equal(solvedProgress, 'D.X.');
+
+  container.trigger('[data-vigenere-slot]', { vigenereSlot: '1' });
+  container.triggerInput('[data-vigenere-range]', 23); // X (incorrect, expected O)
+  container.trigger('[data-vigenere-confirm]');
+
+  assert.equal(rack.getAnswer(), solvedProgress);
+  assert.match(container.textContent, /Estado: Esa letra no encaja en este slot\. Prueba otra\./i);
+  assert.match(
+    container.innerHTML,
+    /data-vigenere-slot="1"[^>]*data-state="active"[^>]*aria-current="true"/i,
+  );
+});
