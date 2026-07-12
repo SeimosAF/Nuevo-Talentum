@@ -4,6 +4,7 @@ function normalizeAnswer(answer) {
 
 const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 const MAX_LIKELY_KEY_LENGTH = 6;
+const LAST_ALPHABET_INDEX = ALPHABET.length - 1;
 
 function buildVigenereTable() {
   return [...ALPHABET].map((rowLetter, rowIndex) => (
@@ -51,6 +52,19 @@ function decryptChar(cipherChar, keyChar) {
   }
 
   return ALPHABET[(cipherIndex - keyIndex + ALPHABET.length) % ALPHABET.length];
+}
+
+function letterToAlphabetIndex(letter) {
+  return ALPHABET.indexOf(normalizeGuess(letter));
+}
+
+function alphabetIndexToLetter(index) {
+  const numeric = Number(index);
+  if (!Number.isInteger(numeric)) {
+    return '';
+  }
+  const wrapped = ((numeric % ALPHABET.length) + ALPHABET.length) % ALPHABET.length;
+  return ALPHABET[wrapped];
 }
 
 function buildDecodedMask(ciphertext) {
@@ -260,6 +274,24 @@ export function createVigenereRack(container, { onAnswerChange } = {}) {
     return true;
   }
 
+  function activePreviewLetter() {
+    const fromPreview = normalizeGuess(state.previewLetter);
+    if (fromPreview) {
+      return fromPreview;
+    }
+
+    const fromGuess = normalizeGuess(state.slotGuesses[state.activeSlot]);
+    if (fromGuess) {
+      return fromGuess;
+    }
+
+    return 'A';
+  }
+
+  function activePreviewIndex() {
+    return Math.max(letterToAlphabetIndex(activePreviewLetter()), 0);
+  }
+
   function setPreviewLetter(letter) {
     if (!canInteract() || !state.chosenLength || state.resolvedSlots[state.activeSlot]) {
       return false;
@@ -321,6 +353,29 @@ export function createVigenereRack(container, { onAnswerChange } = {}) {
     return true;
   }
 
+  function stepPreviewLetter(delta) {
+    if (!canInteract() || !state.chosenLength || state.resolvedSlots[state.activeSlot]) {
+      return false;
+    }
+
+    const shift = Number(delta);
+    if (!Number.isInteger(shift)) {
+      return false;
+    }
+
+    const nextIndex = activePreviewIndex() + shift;
+    return setPreviewLetter(alphabetIndexToLetter(nextIndex));
+  }
+
+  function confirmPreviewLetter() {
+    if (!canInteract() || !state.chosenLength || state.resolvedSlots[state.activeSlot]) {
+      return false;
+    }
+
+    const letter = normalizeGuess(state.previewLetter) || activePreviewLetter();
+    return guessSlotKey(letter);
+  }
+
   function bindInteractions() {
     if (interactionBound || !container || typeof container.addEventListener !== 'function') {
       return;
@@ -354,11 +409,33 @@ export function createVigenereRack(container, { onAnswerChange } = {}) {
         return;
       }
 
+      const stepButton = event.target.closest('[data-vigenere-step]');
+      if (stepButton) {
+        stepPreviewLetter(stepButton.dataset.vigenereStep);
+        render();
+        return;
+      }
+
+      if (event.target.closest('[data-vigenere-confirm]')) {
+        confirmPreviewLetter();
+        render();
+        return;
+      }
+
       const guessButton = event.target.closest('[data-vigenere-guess]');
       if (guessButton) {
         guessSlotKey(guessButton.dataset.vigenereGuess);
         render();
       }
+    });
+
+    container.addEventListener('input', (event) => {
+      const rangeInput = event.target.closest('[data-vigenere-range]');
+      if (!rangeInput) {
+        return;
+      }
+      setPreviewLetter(alphabetIndexToLetter(rangeInput.value));
+      render();
     });
 
     interactionBound = true;
@@ -417,25 +494,38 @@ export function createVigenereRack(container, { onAnswerChange } = {}) {
       const ciphertextChars = [...String(renderedCiphertext ?? '')].map((char, index) => {
         const slot = slotIndexForCipherChar(index);
         const isActive = slot !== null && slot === state.activeSlot;
-        const slotGroup = isActive ? ` data-slot-group="slot-${state.activeSlot}"` : '';
-        return `<span data-vigenere-char-index="${index}" data-slot-active="${isActive ? 'true' : 'false'}"${slotGroup}>${escapeHtml(char)}</span>`;
+        const slotGroup = slot === null ? 'none' : `slot-${slot}`;
+        return `<span data-vigenere-char-index="${index}" data-slot-group="${slotGroup}" data-slot-active="${isActive ? 'true' : 'false'}">${escapeHtml(char)}</span>`;
       }).join('');
       const previewActive = Boolean(state.previewLetter && state.previewAnswer !== state.decodedAnswer);
+      const previewIndex = activePreviewIndex();
+      const resolvedCount = state.resolvedSlots.filter(Boolean).length;
+      const controlsDisabled = !state.chosenLength || !canInteract() || state.resolvedSlots[state.activeSlot];
 
       container.innerHTML = `
         <p><strong>Soporte Vigenère</strong></p>
         <p>Texto cifrado: ${escapedCiphertext}</p>
-        <div data-vigenere-ciphertext>${ciphertextChars || '<span>sin texto</span>'}</div>
-        <p>Regleta de clave: ${escapedKeywordRack}</p>
+        <section data-vigenere-ciphertext-track data-active-slot="${state.chosenLength ? state.activeSlot : -1}" data-active-length="${state.chosenLength ?? 0}">
+          <div data-vigenere-ciphertext>${ciphertextChars || '<span data-vigenere-char-index="-1" data-slot-group="none" data-slot-active="false">sin texto</span>'}</div>
+        </section>
+        <section data-vigenere-key-rack data-active-slot="${state.chosenLength ? state.activeSlot : -1}" data-active-length="${state.chosenLength ?? 0}" data-resolved-slots="${resolvedCount}">
+          <p>Regleta de clave: ${escapedKeywordRack}</p>
+          <p>Longitud activa: ${escapedSelectedLength}</p>
+          <p>${escapedActiveSlotLabel}</p>
+          <div data-vigenere-slots>${slotControls || '<span>Selecciona una longitud.</span>'}</div>
+        </section>
         <button type="button" data-vigenere-scan ${!canInteract() ? 'disabled' : ''}>Escanear periodos</button>
         <div data-vigenere-candidates>${lengthControls || '<span>Sin candidatos todavía</span>'}</div>
-        <p>Longitud activa: ${escapedSelectedLength}</p>
-        <p>${escapedActiveSlotLabel}</p>
-        <div data-vigenere-slots>${slotControls || '<span>Selecciona una longitud.</span>'}</div>
-        <div data-vigenere-slider-rack>${sliderControls}</div>
-        <div data-vigenere-guesses>${guessControls}</div>
+        <section data-vigenere-slider-console data-active-slot="${state.chosenLength ? state.activeSlot : -1}" data-preview-index="${previewIndex}">
+          <button type="button" data-vigenere-step="-1" ${controlsDisabled ? 'disabled' : ''}>◀</button>
+          <input type="range" min="0" max="${LAST_ALPHABET_INDEX}" step="1" value="${previewIndex}" data-vigenere-range ${controlsDisabled ? 'disabled' : ''} />
+          <button type="button" data-vigenere-step="1" ${controlsDisabled ? 'disabled' : ''}>▶</button>
+          <button type="button" data-vigenere-confirm ${controlsDisabled ? 'disabled' : ''}>Confirmar</button>
+          <div data-vigenere-slider-rack>${sliderControls}</div>
+          <div data-vigenere-guesses>${guessControls}</div>
+        </section>
         <p>Respuesta: ${escapedAnswer}</p>
-        <p data-vigenere-preview="${previewActive ? 'true' : 'false'}">Previsualización: ${escapedPreview}</p>
+        <p data-vigenere-preview="true" data-preview-active="${previewActive ? 'true' : 'false'}">Previsualización: ${escapedPreview}</p>
         <p>${escapedFeedbackLine}</p>
       `;
     }

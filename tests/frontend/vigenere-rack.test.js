@@ -5,6 +5,21 @@ import { createVigenereRack } from '../../public/js/components/vigenere-rack.js'
 
 function createInteractiveContainer() {
   const listeners = new Map();
+  function dispatch(eventName, selector, dataset = {}, extraTarget = {}) {
+    const handler = listeners.get(eventName);
+    if (!handler) return;
+    handler({
+      target: {
+        value: extraTarget.value,
+        dataset,
+        ...extraTarget,
+        closest(s) {
+          if (s !== selector) return null;
+          return { dataset, value: extraTarget.value };
+        },
+      },
+    });
+  }
   return {
     dataset: {},
     innerHTML: '',
@@ -13,16 +28,10 @@ function createInteractiveContainer() {
       listeners.set(event, handler);
     },
     trigger(selector, dataset = {}) {
-      const click = listeners.get('click');
-      if (!click) return;
-      click({
-        target: {
-          closest(s) {
-            if (s !== selector) return null;
-            return { dataset };
-          },
-        },
-      });
+      dispatch('click', selector, dataset);
+    },
+    triggerInput(selector, value, dataset = {}) {
+      dispatch('input', selector, dataset, { value: String(value) });
     },
   };
 }
@@ -146,11 +155,11 @@ test('active slot marks only matching ciphertext positions with shared group id'
 
   assert.match(
     container.innerHTML,
-    /data-vigenere-char-index="0"[^>]*data-slot-active="true"[^>]*data-slot-group="slot-0"/i,
+    /data-vigenere-char-index="0"[^>]*data-slot-group="slot-0"[^>]*data-slot-active="true"/i,
   );
   assert.match(
     container.innerHTML,
-    /data-vigenere-char-index="3"[^>]*data-slot-active="true"[^>]*data-slot-group="slot-0"/i,
+    /data-vigenere-char-index="3"[^>]*data-slot-group="slot-0"[^>]*data-slot-active="true"/i,
   );
   assert.match(container.innerHTML, /data-vigenere-char-index="2"[^>]*data-slot-active="false"/i);
   assert.ok(!/data-vigenere-char-index="2"[^>]*data-slot-group="slot-0"/i.test(container.innerHTML));
@@ -219,4 +228,23 @@ test('setAnswer syncs decoded preview state for later preview and confirm action
 
   container.trigger('[data-vigenere-guess]', { vigenereGuess: 'S' });
   assert.equal(rack.getAnswer(), 'DBXD');
+});
+
+test('range/step/confirm flow previews and commits selected letter', () => {
+  const container = createInteractiveContainer();
+  const rack = createVigenereRack(container);
+  rack.setPacket({ id: 'p-range', ciphertext: 'VTPB', cipher_key: 'SOLS' }, { revealed: true });
+
+  container.trigger('[data-vigenere-scan]');
+  container.trigger('[data-vigenere-length]', { vigenereLength: '2' });
+  container.trigger('[data-vigenere-slot]', { vigenereSlot: '0' });
+  container.triggerInput('[data-vigenere-range]', 18); // S
+  assert.match(container.textContent, /Previsualización: D.X./i);
+
+  container.trigger('[data-vigenere-step]', { vigenereStep: '-1' }); // R
+  assert.match(container.textContent, /Previsualización: E.Y./i);
+
+  container.trigger('[data-vigenere-step]', { vigenereStep: '1' }); // S
+  container.trigger('[data-vigenere-confirm]');
+  assert.equal(rack.getAnswer(), 'D.X.');
 });
