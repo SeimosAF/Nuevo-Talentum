@@ -191,3 +191,32 @@ test('wrong slot guess does not wipe solved progress', () => {
   assert.equal(rack.getAnswer(), afterCorrect);
   assert.equal([...rack.getAnswer()].filter(char => char !== '.').length, revealedAfterCorrect);
 });
+
+test('unrevealed mode masks ciphertext track and does not leak raw ciphertext', () => {
+  const container = createInteractiveContainer();
+  const rack = createVigenereRack(container);
+  rack.setPacket({ id: 'p-hidden', ciphertext: 'TOPSECRET', cipher_key: 'SOLS' }, { revealed: false });
+
+  assert.match(container.textContent, /Texto cifrado: BLOQUEADO HASTA SINTONIZAR/i);
+  assert.ok(!container.innerHTML.includes('TOPSECRET'));
+  const spanChars = [...container.innerHTML.matchAll(/data-vigenere-char-index="\d+"[^>]*>(.*?)<\/span>/gi)]
+    .map(([, char]) => char);
+  assert.equal(spanChars.length, 9);
+  assert.ok(spanChars.every(char => char === '•'));
+});
+
+test('setAnswer syncs decoded preview state for later preview and confirm actions', () => {
+  const container = createInteractiveContainer();
+  const rack = createVigenereRack(container);
+  rack.setPacket({ id: 'p-sync', ciphertext: 'VTPB', cipher_key: 'SOLS' }, { revealed: true });
+
+  container.trigger('[data-vigenere-scan]');
+  container.trigger('[data-vigenere-length]', { vigenereLength: '2' });
+  rack.setAnswer('.B.D');
+
+  container.trigger('[data-vigenere-slider]', { vigenereSlider: 'M' });
+  assert.match(container.textContent, /Previsualización: JBDD/i);
+
+  container.trigger('[data-vigenere-guess]', { vigenereGuess: 'S' });
+  assert.equal(rack.getAnswer(), 'DBXD');
+});

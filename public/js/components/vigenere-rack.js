@@ -61,6 +61,10 @@ function buildDecodedAnswer(ciphertext) {
   return [...String(ciphertext ?? '')].map(char => (isAlphabeticChar(char) ? '.' : char)).join('');
 }
 
+function buildMaskedCiphertext(ciphertext) {
+  return [...String(ciphertext ?? '')].map(() => '•').join('');
+}
+
 function candidateLengthsFor(ciphertext) {
   const length = [...String(ciphertext ?? '')].filter(char => isAlphabeticChar(char)).length;
   if (length < 2) {
@@ -180,6 +184,27 @@ export function createVigenereRack(container, { onAnswerChange } = {}) {
     state.decodedAnswer = buildDecodedAnswer(ciphertextText());
     state.answer = '';
     notifyAnswerChange();
+  }
+
+  function syncDecodedFromAnswer(answerText = state.answer) {
+    const ciphertext = [...ciphertextText()];
+    const normalized = [...normalizeAnswer(answerText)];
+    const decodedChars = [...buildDecodedAnswer(ciphertextText())];
+
+    for (let index = 0; index < decodedChars.length; index += 1) {
+      if (!isAlphabeticChar(ciphertext[index])) {
+        continue;
+      }
+
+      const candidate = normalized[index] ?? '.';
+      decodedChars[index] = isAlphabeticChar(candidate) ? String(candidate).toUpperCase() : '.';
+    }
+
+    state.decodedAnswer = decodedChars.join('');
+    state.decodedMask = decodedChars.map((char, index) => (
+      !isAlphabeticChar(ciphertext[index]) || char !== '.'
+    ));
+    state.previewAnswer = state.previewLetter ? computePreviewAnswer(state.previewLetter) : state.decodedAnswer;
   }
 
   function scanPeriods() {
@@ -344,9 +369,9 @@ export function createVigenereRack(container, { onAnswerChange } = {}) {
       return;
     }
 
-    const ciphertext = state.revealed
-      ? (state.packet?.ciphertext ?? '')
-      : 'BLOQUEADO HASTA SINTONIZAR';
+    const rawCiphertext = ciphertextText();
+    const ciphertext = state.revealed ? rawCiphertext : 'BLOQUEADO HASTA SINTONIZAR';
+    const renderedCiphertext = state.revealed ? rawCiphertext : buildMaskedCiphertext(rawCiphertext);
     const keyword = String(state.packet?.cipher_key ?? '').toUpperCase();
     container.dataset.component = 'vigenere-rack';
     const selectedLength = state.chosenLength ?? '-';
@@ -389,7 +414,7 @@ export function createVigenereRack(container, { onAnswerChange } = {}) {
       const guessControls = [...ALPHABET].map(letter => (
         `<button type="button" data-vigenere-guess="${letter}" ${!state.chosenLength || !canInteract() || state.resolvedSlots[state.activeSlot] ? 'disabled' : ''}>${letter}</button>`
       )).join('');
-      const ciphertextChars = [...String(ciphertextText() ?? '')].map((char, index) => {
+      const ciphertextChars = [...String(renderedCiphertext ?? '')].map((char, index) => {
         const slot = slotIndexForCipherChar(index);
         const isActive = slot !== null && slot === state.activeSlot;
         const slotGroup = isActive ? ` data-slot-group="slot-${state.activeSlot}"` : '';
@@ -435,6 +460,7 @@ export function createVigenereRack(container, { onAnswerChange } = {}) {
     },
     setAnswer(answer) {
       state.answer = normalizeAnswer(answer);
+      syncDecodedFromAnswer(state.answer);
       notifyAnswerChange();
       render();
     },
